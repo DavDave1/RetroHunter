@@ -433,10 +433,10 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
-    protected IServiceProvider _serviceProvier;
-    protected DbContext _dbContext;
-    protected RaClient _raClient;
-    protected SettingsManager _settingsManager;
+    protected IServiceProvider _serviceProvier = null!;
+    protected DbContext _dbContext = null!;
+    protected RaClient _raClient = null!;
+    protected SettingsManager _settingsManager = null!;
 
     private CancellationTokenSource _loadingDetailsCancellation = new();
 

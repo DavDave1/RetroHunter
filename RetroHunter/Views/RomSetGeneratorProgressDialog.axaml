@@ -12,8 +12,8 @@
   d:DesignHeight="280"
   d:DesignWidth="500"
   x:DataType="vm:RomSetGeneratorDialogViewModel"
-  ExtendClientAreaChromeHints="NoChrome"
   ExtendClientAreaToDecorationsHint="True"
+  WindowDecorations="BorderOnly"
   WindowStartupLocation="CenterOwner"
   mc:Ignorable="d">
   <StackPanel

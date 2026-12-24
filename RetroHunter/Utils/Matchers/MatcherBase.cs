@@ -8,6 +8,8 @@ namespace RetroHunter.Utils.Matchers
 {
     public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> romsDictionary)
     {
+        protected GameSystem System => system;
+
         public abstract (Rom?, List<string>) FindRom(FileInfo file);
 
         protected Rom? MatchRomByHash(string hash)

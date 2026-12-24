@@ -41,7 +41,7 @@ namespace RetroHunter.Models
             }
 
             {
-                using var archive = ZipArchive.Create();
+                using var archive = ZipArchive.CreateArchive();
                 archive.AddEntry(Path.GetFileName(uncompressedRomPath), uncompressedRomPath);
                 archive.SaveTo(compressedRomPath, CompressionType.Deflate);
             }
@@ -95,7 +95,7 @@ namespace RetroHunter.Models
                 _archiveStream?.Dispose();
                 _archiveStream = File.OpenRead(_romFile.AbsolutePath());
                 _archiveReader?.Dispose();
-                _archiveReader = ZipArchive.Open(_archiveStream);
+                _archiveReader = ZipArchive.OpenArchive(_archiveStream);
 
                 var entry = _archiveReader.Entries.First();
                 _crc32 = entry.Crc;
@@ -163,7 +163,7 @@ namespace RetroHunter.Models
 
         private Stream? _fileStream;
         private Stream? _archiveStream;
-        private ZipArchive? _archiveReader;
+        private IWritableArchive? _archiveReader;
 
         private bool _isTempFile;
         private string _tempFolderPath = "";

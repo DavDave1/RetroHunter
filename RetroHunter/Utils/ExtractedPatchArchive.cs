@@ -21,7 +21,7 @@ namespace RetroHunter.Utils
             // Open file as archive
             {
                 using Stream stream = File.OpenRead(archiveFilePath);
-                using var reader = ReaderFactory.Open(stream);
+                using var reader = ReaderFactory.OpenReader(stream);
 
                 await Task.Run(() => 
                     reader.WriteAllToDirectory(extractDir, new ExtractionOptions()
