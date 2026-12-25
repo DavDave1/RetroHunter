@@ -1,13 +1,12 @@
-﻿namespace RetroHunter.Models
+﻿namespace RetroHunter.Models;
+
+public enum GameSystemCompany
 {
-    public enum GameSystemCompany
-    {
-        Atari,
-        Nintendo,
-        Sega,
-        Sony,
-        NEC,
-        SNK,
-        Other
-    }
+    Atari,
+    Nintendo,
+    Sega,
+    Sony,
+    NEC,
+    SNK,
+    Other
 }

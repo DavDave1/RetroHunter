@@ -1,17 +1,19 @@
-﻿using RetroHunter.Models;
-using RetroHunter.Utils.Matchers;
-using System;
+﻿using System;
 using System.Collections.Generic;
+using RetroHunter.Models;
+using RetroHunter.Utils.Matchers;
 using static RetroHunter.Models.GameSystemData;
 
-namespace RetroHunter.Services
+namespace RetroHunter.Services;
+
+public class MatcherFactory
 {
-    public class MatcherFactory
+    public MatcherBase CreateMatcher(Dictionary<string, Rom> romsDictionary, GameSystem system,
+        RetroHunterSettings settings)
     {
-      public  MatcherBase CreateMatcher(Dictionary<string, Rom> romsDictionary, GameSystem system, RetroHunterSettings settings) {
-            return system.GameSystemType switch
-            {
-                GameSystemType.GameBoy or
+        return system.GameSystemType switch
+        {
+            GameSystemType.GameBoy or
                 GameSystemType.GameBoyColor or
                 GameSystemType.GameBoyAdvance or
                 GameSystemType.PokemonMini or
@@ -40,32 +42,31 @@ namespace RetroHunter.Services
                 GameSystemType.Wasm4 or
                 GameSystemType.Supervision or
                 GameSystemType.WonderSwan or
-                GameSystemType.NeoGeoPocket 
+                GameSystemType.NeoGeoPocket
                 => new Md5Matcher(system, romsDictionary),
-                GameSystemType.Nes => new NesMatcher(system, romsDictionary),
-                GameSystemType.SuperNintendo => new SnesMatcher(system, romsDictionary),
-                GameSystemType.Nintendo64 => new N64Matcher(system, romsDictionary),
-                GameSystemType.GameCube => new GameCubeMatcher(system, romsDictionary, settings.DolphinToolExePath),
-                GameSystemType.NintendoDS or
+            GameSystemType.Nes => new NesMatcher(system, romsDictionary),
+            GameSystemType.SuperNintendo => new SnesMatcher(system, romsDictionary),
+            GameSystemType.Nintendo64 => new N64Matcher(system, romsDictionary),
+            GameSystemType.GameCube => new GameCubeMatcher(system, romsDictionary, settings.DolphinToolExePath),
+            GameSystemType.NintendoDS or
                 GameSystemType.NintendoDSi => new NdsMatcher(system, romsDictionary),
-                GameSystemType.PlayStation => new Ps1Matcher(system, romsDictionary),
-                GameSystemType.PlayStation2 => new Ps2Matcher(system, romsDictionary),
-                GameSystemType.Psp => new PspMatcher(system, romsDictionary),
-                GameSystemType.Atari7800 => new Atari7800Matcher(system, romsDictionary),
-                GameSystemType.AtariJaguarCD => new JaguarCDMatcher(system, romsDictionary),
-                GameSystemType.AtariLynx => new LynxMatcher(system, romsDictionary),
-                GameSystemType.Saturn or
+            GameSystemType.PlayStation => new Ps1Matcher(system, romsDictionary),
+            GameSystemType.PlayStation2 => new Ps2Matcher(system, romsDictionary),
+            GameSystemType.Psp => new PspMatcher(system, romsDictionary),
+            GameSystemType.Atari7800 => new Atari7800Matcher(system, romsDictionary),
+            GameSystemType.AtariJaguarCD => new JaguarCDMatcher(system, romsDictionary),
+            GameSystemType.AtariLynx => new LynxMatcher(system, romsDictionary),
+            GameSystemType.Saturn or
                 GameSystemType.SegaCD => new SegaSaturnAndCDMatcher(system, romsDictionary),
-                GameSystemType.Dreamcast => new DreamcastMatcher(system, romsDictionary),
-                GameSystemType.PcEngine => new PcEngineMatcher(system, romsDictionary),
-                GameSystemType.PcEngineCD => new PcEngineCDMatcher(system, romsDictionary),
-                GameSystemType.PcFx => new PcFxMatcher(system, romsDictionary),
-                GameSystemType.NeoGeoCD => new NeoGeoCDMatcher(system, romsDictionary),
-                GameSystemType.ThreeDo => new ThreeDOMatcher(system, romsDictionary),
-                GameSystemType.Arcade => new FileNameHashMatcher(system, romsDictionary),
-                GameSystemType.Arduboy => new ArduboyMatcher(system, romsDictionary),
-                _ => throw new Exception($"Unknown matcher for Game System {system.GameSystemType}"),
-            };
-        }
+            GameSystemType.Dreamcast => new DreamcastMatcher(system, romsDictionary),
+            GameSystemType.PcEngine => new PcEngineMatcher(system, romsDictionary),
+            GameSystemType.PcEngineCD => new PcEngineCDMatcher(system, romsDictionary),
+            GameSystemType.PcFx => new PcFxMatcher(system, romsDictionary),
+            GameSystemType.NeoGeoCD => new NeoGeoCDMatcher(system, romsDictionary),
+            GameSystemType.ThreeDo => new ThreeDOMatcher(system, romsDictionary),
+            GameSystemType.Arcade => new FileNameHashMatcher(system, romsDictionary),
+            GameSystemType.Arduboy => new ArduboyMatcher(system, romsDictionary),
+            _ => throw new Exception($"Unknown matcher for Game System {system.GameSystemType}")
+        };
     }
 }

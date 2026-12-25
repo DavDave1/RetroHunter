@@ -1,262 +1,237 @@
-﻿using RetroHunter.Models;
-using RetroHunter.Persistence;
-using RetroHunter.Utils;
-using RomPatcher;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using RetroHunter.Models;
+using RetroHunter.Persistence;
+using RetroHunter.Utils;
+using RomPatcher;
 
-namespace RetroHunter.Services
+namespace RetroHunter.Services;
+
+public class RomSetGeneratorProgress
 {
-    public class RomSetGeneratorProgress
+    public string currentFile = "";
+    public string currentSystem = "";
+    public List<string> exceptions = [];
+    public double systemProgress;
+    public double totalProgress;
+}
+
+public class RomSetGeneratorResult
+{
+    public int AddedRoms;
+    public int RemovedRoms;
+}
+
+public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, SettingsManager settingsManager)
+{
+    public async Task<RomSetGeneratorResult> GenerateSet(IProgress<RomSetGeneratorProgress> progress,
+        CancellationToken cancellationToken)
     {
-        public double totalProgress = 0;
-        public double systemProgress = 0;
-        public string currentSystem = "";
-        public string currentFile = "";
-        public List<string> exceptions = [];
+        RomSetGeneratorResult result = new();
+
+        await Task.Run(() => { result.RemovedRoms = PrepareDirs(progress); }, cancellationToken);
+
+        await Task.Run(async () => { result.AddedRoms = await MatchToRom(progress, cancellationToken); },
+            cancellationToken);
+
+        return result;
     }
 
-    public class RomSetGeneratorResult
+    public static async Task GenerateFromPatch(RomFile srcRomFile, Rom targetRom, string patchFile)
     {
-        public int AddedRoms = 0;
-        public int RemovedRoms = 0;
+        using var romFileStream = srcRomFile.GetRomFileStream();
+        romFileStream.Open(RomFileStream.OpenMode.ExtractToTempFile);
+
+        {
+            using var srcStream = romFileStream.GetStream();
+
+            var targetRomName = $"{targetRom.RaName}";
+
+            var targetRomFile = targetRom.AddRomFile(targetRomName, 0);
+            var targetRomPath = targetRomFile.AbsolutePath();
+
+            var patcher = new Patcher(patchFile, srcStream, targetRomPath);
+            targetRomFile.Crc32 = await patcher.ApplyPatch();
+
+            if (srcRomFile.IsCompressed()) targetRomFile.Compress();
+        }
     }
 
-    public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, SettingsManager settingsManager)
+    private int PrepareDirs(IProgress<RomSetGeneratorProgress> progress)
     {
-        public async Task<RomSetGeneratorResult> GenerateSet(IProgress<RomSetGeneratorProgress> progress, CancellationToken cancellationToken)
+        RomSetGeneratorProgress progressInfo = new()
         {
-            RomSetGeneratorResult result = new();
+            currentSystem = "Preparing directories..."
+        };
 
-            await Task.Run(() =>
-            {
-                result.RemovedRoms = PrepareDirs(progress);
-            }, cancellationToken);
+        progress.Report(progressInfo);
 
-            await Task.Run(async () =>
-            {
-                result.AddedRoms = await MatchToRom(progress, cancellationToken);
-            }, cancellationToken);
+        var inDirInfo = new DirectoryInfo(context.UserConfig.InputRomsDirectory);
+        var outDirInfo = new DirectoryInfo(context.UserConfig.OutputRomsDirectory);
+        var dirStyle = context.UserConfig.DirStructureStyle;
 
-            return result;
-        }
-
-        public static async Task GenerateFromPatch(RomFile srcRomFile, Rom targetRom, string patchFile)
+        var expectedDirs = context.GetSystems().Select(s =>
         {
-            using var romFileStream = srcRomFile.GetRomFileStream();
-            romFileStream.Open(RomFileStream.OpenMode.ExtractToTempFile);
+            var dirName = s.GetDirName(dirStyle);
 
+            if (string.IsNullOrEmpty(dirName))
+                throw new Exception($"Invalid rom set dir name for {s.Name} and style {dirStyle}");
+
+            return dirName;
+        }).ToImmutableHashSet();
+
+        inDirInfo.Create();
+        outDirInfo.Create();
+
+        // Iterate output dir subdirs and move all unexpected subdirs to input
+        foreach (var outSubDir in outDirInfo.GetDirectories())
+            if (!expectedDirs.Contains(outSubDir.Name))
+                outSubDir.MoveTo(FileUtils.UniquePath($"{inDirInfo.FullName}/{outSubDir.Name}"));
+
+        var filesInDb = context
+            .GetSystems()
+            .SelectMany(s => s.Games)
+            .SelectMany(g => g.Roms)
+            .SelectMany(r => r.RomFiles)
+            .Select(rf => new FileInfo(rf.AbsolutePath()).FullName)
+            .ToImmutableHashSet();
+
+        // Iterate output dir recursively and move all files not linked to Roms to input
+        var removedRoms = 0;
+        foreach (var file in outDirInfo.GetAllFilesRecursive().Select(f => new FileInfo(f)))
+            if (!filesInDb.Contains(file.FullName))
             {
-                using var srcStream = romFileStream.GetStream();
+                var parentDir = new DirectoryInfo($"{inDirInfo.FullName}{file.Directory?.Name ?? ""}");
+                parentDir.Create();
 
-                var targetRomName = $"{targetRom.RaName}";
-
-                var targetRomFile = targetRom.AddRomFile(targetRomName, 0);
-                var targetRomPath = targetRomFile.AbsolutePath();
-
-                var patcher = new Patcher(patchFile, srcStream, targetRomPath);
-                targetRomFile.Crc32 = await patcher.ApplyPatch();
-
-                if (srcRomFile.IsCompressed())
+                var destPath = $"{parentDir.FullName}/{file.Name}";
+                if (!Path.Exists(destPath))
                 {
-                    targetRomFile.Compress();
-                }
-            }
-         
-        }
-
-        private int PrepareDirs(IProgress<RomSetGeneratorProgress> progress)
-        {
-            RomSetGeneratorProgress progressInfo = new()
-            {
-                currentSystem = "Preparing directories..."
-            };
-
-            progress.Report(progressInfo);
-
-            var inDirInfo = new DirectoryInfo(context.UserConfig.InputRomsDirectory);
-            var outDirInfo = new DirectoryInfo(context.UserConfig.OutputRomsDirectory);
-            var dirStyle = context.UserConfig.DirStructureStyle;
-
-            var expectedDirs = context.GetSystems().Select(s =>
-            {
-                var dirName = s.GetDirName(dirStyle);
-
-                if (string.IsNullOrEmpty(dirName))
-                {
-                    throw new Exception($"Invalid rom set dir name for {s.Name} and style {dirStyle}");
-                }
-
-                return dirName;
-            }).ToImmutableHashSet();
-
-            inDirInfo.Create();
-            outDirInfo.Create();
-
-            // Iterate output dir subdirs and move all unexpected subdirs to input
-            foreach (var outSubDir in outDirInfo.GetDirectories())
-            {
-                if (expectedDirs.Contains(outSubDir.Name) == false)
-                {
-                    outSubDir.MoveTo(FileUtils.UniquePath($"{inDirInfo.FullName}/{outSubDir.Name}"));
+                    file.MoveTo($"{parentDir.FullName}/{file.Name}");
+                    ++removedRoms;
                 }
             }
 
-            var filesInDb = context
-                .GetSystems()
-                .SelectMany(s => s.Games)
-                .SelectMany(g => g.Roms)
-                .SelectMany(r => r.RomFiles)
-                .Select(rf => new FileInfo(rf.AbsolutePath()).FullName)
-                .ToImmutableHashSet();
+        // Iterate all expected dirs and create missing ones
+        foreach (var expDir in expectedDirs) outDirInfo.CreateSubdirectory(expDir);
 
-            // Iterate output dir recursively and move all files not linked to Roms to input
-            int removedRoms = 0;
-            foreach (var file in outDirInfo.GetAllFilesRecursive().Select(f => new FileInfo(f)))
-            {
-                if (!filesInDb.Contains(file.FullName))
-                {
-                    var parentDir = new DirectoryInfo($"{inDirInfo.FullName}{file.Directory?.Name ?? ""}");
-                    parentDir.Create();
+        return removedRoms;
+    }
 
-                    var destPath = $"{parentDir.FullName}/{file.Name}";
-                    if (!Path.Exists(destPath))
-                    {
-                        file.MoveTo($"{parentDir.FullName}/{file.Name}");
-                        ++removedRoms;
-                    }
-                }
-            }
+    private async Task<int> MatchToRom(IProgress<RomSetGeneratorProgress> progress, CancellationToken cancellationToken)
+    {
+        var romsDict = context.GetRomsDictionary();
 
-            // Iterate all expected dirs and create missing ones
-            foreach (var expDir in expectedDirs)
-            {
-                outDirInfo.CreateSubdirectory(expDir);
-            }
+        RomSetGeneratorProgress progressInfo = new();
 
-            return removedRoms;
-        }
+        var inDirInfo = new DirectoryInfo(context.UserConfig.InputRomsDirectory);
+        var outDirInfo = new DirectoryInfo(context.UserConfig.OutputRomsDirectory);
+        var dirStyle = context.UserConfig.DirStructureStyle;
 
-        private async Task<int> MatchToRom(IProgress<RomSetGeneratorProgress> progress, CancellationToken cancellationToken)
+        var totalProgressStep = 100.0 / context.GetSystems().Count();
+
+        var inFiles = inDirInfo.GetAllFilesRecursive().ToHashSet();
+
+        var addedRoms = 0;
+        foreach (var system in context.GetCheckedSystems().Where(s => s.GetGamesMatchingFilter().Any()))
         {
-            var romsDict = context.GetRomsDictionary();
+            var gameSystemDir = system.GetDirName(dirStyle);
 
-            RomSetGeneratorProgress progressInfo = new();
+            var matcher = matcherFactory.CreateMatcher(romsDict, system, settingsManager.Settings);
 
-            var inDirInfo = new DirectoryInfo(context.UserConfig.InputRomsDirectory);
-            var outDirInfo = new DirectoryInfo(context.UserConfig.OutputRomsDirectory);
-            var dirStyle = context.UserConfig.DirStructureStyle;
+            HashSet<string> movedFiles = [];
 
-            double totalProgressStep = 100.0 / context.GetSystems().Count();
+            var systemProgressStep = 100.0 / inFiles.Count;
 
-            var inFiles = inDirInfo.GetAllFilesRecursive().ToHashSet();
+            progressInfo.currentSystem = $"Processing {system.Name}";
+            progressInfo.systemProgress = 0;
 
-            var addedRoms = 0;
-            foreach (var system in context.GetCheckedSystems().Where(s => s.GetGamesMatchingFilter().Any()))
+            foreach (var file in inFiles)
             {
-                var gameSystemDir = system.GetDirName(dirStyle);
+                var fileInfo = new FileInfo(file);
+                if (!fileInfo.Exists) continue;
 
-                var matcher = matcherFactory.CreateMatcher(romsDict, system, settingsManager.Settings);
-
-                HashSet<string> movedFiles = [];
-
-                double systemProgressStep = 100.0 / (double)inFiles.Count;
-
-                progressInfo.currentSystem = $"Processing {system.Name}";
-                progressInfo.systemProgress = 0;
-
-                foreach (var file in inFiles)
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    var fileInfo = new FileInfo(file);
-                    if (!fileInfo.Exists)
-                    {
-                        continue;
-                    }
-
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        progressInfo.currentSystem = "Operation cancelled by user";
-                        progressInfo.currentFile = "";
-                        progressInfo.totalProgress = 0;
-                        progressInfo.systemProgress = 0;
-                        progress.Report(progressInfo);
-                        return addedRoms;
-                    }
-
-                    progressInfo.currentFile = file;
+                    progressInfo.currentSystem = "Operation cancelled by user";
+                    progressInfo.currentFile = "";
+                    progressInfo.totalProgress = 0;
+                    progressInfo.systemProgress = 0;
                     progress.Report(progressInfo);
-
-                    try
-                    {
-                        var (rom, romFiles) = matcher.FindRom(fileInfo);
-
-
-                        // If rom was found, move it to proper outut subdir and update rom file path
-                        if (rom != null)
-                        {
-                            // If rom has multiple files, create subdir for them
-                            var romSubdir = romFiles.Count > 1 ? Path.GetFileNameWithoutExtension(romFiles[0]) : "";
-
-                            foreach (var romFile in romFiles.Select(f => new FileInfo(f)))
-                            {
-                                var outRelPath = $"{romSubdir}/{romFile.Name}";
-                                var outAbsPath = $"{outDirInfo.FullName}{gameSystemDir}/{outRelPath}";
-
-                                var outFileInfo = new FileInfo(outAbsPath);
-
-                                outFileInfo.Directory?.Create();
-
-                                romFile.MoveTo(outAbsPath, true);
-                                movedFiles.Add(file);
-                                rom.AddRomFile(outRelPath, await ComputeCrc32(outAbsPath));
-                            }
-
-                            addedRoms++;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        progressInfo.exceptions.Add(ex.Message);
-                    }
-
-
-                    progressInfo.systemProgress += systemProgressStep;
+                    return addedRoms;
                 }
 
-                inFiles = [.. inFiles.Except(movedFiles)];
+                progressInfo.currentFile = file;
+                progress.Report(progressInfo);
 
-                progressInfo.totalProgress += totalProgressStep;
+                try
+                {
+                    var (rom, romFiles) = matcher.FindRom(fileInfo);
+
+
+                    // If rom was found, move it to proper outut subdir and update rom file path
+                    if (rom != null)
+                    {
+                        // If rom has multiple files, create subdir for them
+                        var romSubdir = romFiles.Count > 1 ? Path.GetFileNameWithoutExtension(romFiles[0]) : "";
+
+                        foreach (var romFile in romFiles.Select(f => new FileInfo(f)))
+                        {
+                            var outRelPath = $"{romSubdir}/{romFile.Name}";
+                            var outAbsPath = $"{outDirInfo.FullName}{gameSystemDir}/{outRelPath}";
+
+                            var outFileInfo = new FileInfo(outAbsPath);
+
+                            outFileInfo.Directory?.Create();
+
+                            romFile.MoveTo(outAbsPath, true);
+                            movedFiles.Add(file);
+                            rom.AddRomFile(outRelPath, await ComputeCrc32(outAbsPath));
+                        }
+
+                        addedRoms++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    progressInfo.exceptions.Add(ex.Message);
+                }
+
+
+                progressInfo.systemProgress += systemProgressStep;
             }
 
-            inDirInfo.CleanEmptySubdirs();
+            inFiles = [.. inFiles.Except(movedFiles)];
 
-            progressInfo.totalProgress = 100;
-            progressInfo.systemProgress = 100;
-            progressInfo.currentSystem = "Done";
-            progressInfo.currentFile = "";
-            progress.Report(progressInfo);
-
-            return addedRoms;
+            progressInfo.totalProgress += totalProgressStep;
         }
 
-        private static async Task<uint> ComputeCrc32(string romPath)
+        inDirInfo.CleanEmptySubdirs();
+
+        progressInfo.totalProgress = 100;
+        progressInfo.systemProgress = 100;
+        progressInfo.currentSystem = "Done";
+        progressInfo.currentFile = "";
+        progress.Report(progressInfo);
+
+        return addedRoms;
+    }
+
+    private static async Task<uint> ComputeCrc32(string romPath)
+    {
+        if (Path.GetExtension(romPath) == ".zip")
         {
-            if (Path.GetExtension(romPath) == ".zip")
-            {
-                using var archive = ZipFile.OpenRead(romPath);
-                return archive.Entries.First().Crc32;
-            }
-
-            using var file = File.OpenRead(romPath);
-            return await Patcher.ComputeChecksum(file);
+            using var archive = ZipFile.OpenRead(romPath);
+            return archive.Entries.First().Crc32;
         }
+
+        using var file = File.OpenRead(romPath);
+        return await Patcher.ComputeChecksum(file);
     }
 }

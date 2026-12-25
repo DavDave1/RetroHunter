@@ -1,48 +1,52 @@
-﻿
+﻿using System.Collections.ObjectModel;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RetroHunter.Models;
-using System;
-using System.Collections.ObjectModel;
-using System.Linq;
 
-namespace RetroHunter.ViewModels
+namespace RetroHunter.ViewModels;
+
+public partial class GameSystemViewModel : TreeViewItemModel
 {
-    public partial class GameSystemViewModel : TreeViewItemModel
+    private readonly MainViewModel _mainVm;
+
+    [ObservableProperty] private ObservableCollection<GameViewModel> _games = [];
+
+    public GameSystemViewModel(MainViewModel mainVm, GameSystem gameSystem)
     {
-        public GameSystem GameSystem { get; private set; }
+        _mainVm = mainVm;
+        GameSystem = gameSystem;
+        RefreshModel(gameSystem);
+    }
 
-        [ObservableProperty]
-        private ObservableCollection<GameViewModel> _games = [];
+    public GameSystem GameSystem { get; private set; }
 
-        public override string IconSrc { get => GameSystem.GameSystemType.IconUrl(); }
+    public override string IconSrc => GameSystem.GameSystemType.IconUrl();
 
-        public GameSystemViewModel(MainViewModel mainVm, GameSystem gameSystem) : base()
-        {
-            _mainVm = mainVm;
-            GameSystem = gameSystem;
-            RefreshModel(gameSystem);
-        }
+    protected override void OnItemChecked(bool value)
+    {
+        GameSystem.IsChecked = value;
+    }
 
-        protected override void OnItemChecked(bool value)
-        {
-            GameSystem.IsChecked = value;
-        }
+    public void RefreshModel(GameSystem system)
+    {
+        GameSystem = system;
+        IsChecked = GameSystem.IsChecked;
 
-        public void RefreshModel(GameSystem system)
-        {
-            GameSystem = system;
-            IsChecked = GameSystem.IsChecked;
-
-            Games = [.. GameSystem
+        Games =
+        [
+            .. GameSystem
                 .GetGamesMatchingFilter()
                 .OrderBy(g => g.Name)
-                .Select(g => new GameViewModel(_mainVm, g))];
+                .Select(g => new GameViewModel(_mainVm, g))
+        ];
 
-            Title = GameSystem.Games.Count == 0 ? GameSystem.Name : $"{GameSystem.Name} ({GetValidGamesCount()} / {Games.Count})";
-        }
+        Title = GameSystem.Games.Count == 0
+            ? GameSystem.Name
+            : $"{GameSystem.Name} ({GetValidGamesCount()} / {Games.Count})";
+    }
 
-        private int GetValidGamesCount() => Games.Where(g => g.Game.HasValidRom()).Count();
-
-        private readonly MainViewModel _mainVm;
+    private int GetValidGamesCount()
+    {
+        return Games.Where(g => g.Game.HasValidRom()).Count();
     }
 }

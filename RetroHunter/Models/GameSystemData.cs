@@ -1,8 +1,5 @@
-
 using System;
 using System.Collections.Generic;
-using DiscUtils.Streams;
-using RetroHunter.Utils.Matchers;
 
 namespace RetroHunter.Models;
 
@@ -61,7 +58,7 @@ public static class GameSystemData
         PcEngineCD = 76,
         AtariJaguarCD = 77,
         NintendoDSi = 78,
-        Uzebox = 80,
+        Uzebox = 80
     }
 
     public static string Name(this GameSystemType type)
@@ -120,7 +117,7 @@ public static class GameSystemData
             GameSystemType.Wasm4 => "WASM-4",
             GameSystemType.Supervision => "Watara Supervision",
             GameSystemType.WonderSwan => "WonderSwan",
-            _ => throw new Exception($"Unknown name for Game System {type}"),
+            _ => throw new Exception($"Unknown name for Game System {type}")
         };
     }
 
@@ -180,7 +177,7 @@ public static class GameSystemData
             GameSystemType.Wasm4 => "",
             GameSystemType.Supervision => "",
             GameSystemType.WonderSwan => "",
-            _ => throw new Exception($"Unknown name for Game System {type}"),
+            _ => throw new Exception($"Unknown name for Game System {type}")
         };
     }
 
@@ -195,9 +192,8 @@ public static class GameSystemData
             GameSystemCompany.NEC => "",
             GameSystemCompany.SNK => "",
             GameSystemCompany.Other => "",
-            _ => throw new NotImplementedException($"Unknown icon url for Game System Company {company}"),
+            _ => throw new NotImplementedException($"Unknown icon url for Game System Company {company}")
         };
-
     }
 
     public static GameSystemCompany Company(this GameSystemType type)
@@ -205,45 +201,45 @@ public static class GameSystemData
         return type switch
         {
             GameSystemType.GameBoy or
-            GameSystemType.GameBoyColor or
-            GameSystemType.GameBoyAdvance or
-            GameSystemType.Nes or
-            GameSystemType.SuperNintendo or
-            GameSystemType.Nintendo64 or
-            GameSystemType.GameCube or
-            GameSystemType.NintendoDS or
-            GameSystemType.NintendoDSi or
-            GameSystemType.PokemonMini or
-            GameSystemType.VirtualBoy
-             => GameSystemCompany.Nintendo,
+                GameSystemType.GameBoyColor or
+                GameSystemType.GameBoyAdvance or
+                GameSystemType.Nes or
+                GameSystemType.SuperNintendo or
+                GameSystemType.Nintendo64 or
+                GameSystemType.GameCube or
+                GameSystemType.NintendoDS or
+                GameSystemType.NintendoDSi or
+                GameSystemType.PokemonMini or
+                GameSystemType.VirtualBoy
+                => GameSystemCompany.Nintendo,
             GameSystemType.PlayStation or
-            GameSystemType.PlayStation2 or
-            GameSystemType.Psp
-            => GameSystemCompany.Sony,
+                GameSystemType.PlayStation2 or
+                GameSystemType.Psp
+                => GameSystemCompany.Sony,
             GameSystemType.Atari2600 or
-            GameSystemType.Atari7800 or
-            GameSystemType.AtariJaguar or
-            GameSystemType.AtariJaguarCD or
-            GameSystemType.AtariLynx
-            => GameSystemCompany.Atari,
+                GameSystemType.Atari7800 or
+                GameSystemType.AtariJaguar or
+                GameSystemType.AtariJaguarCD or
+                GameSystemType.AtariLynx
+                => GameSystemCompany.Atari,
             GameSystemType.Sg1000 or
-            GameSystemType.MasterSystem or
-            GameSystemType.GameGear or
-            GameSystemType.Genesis or
-            GameSystemType.SegaCD or
-            GameSystemType.Sega32x or
-            GameSystemType.Saturn or
-            GameSystemType.Dreamcast
-            => GameSystemCompany.Sega,
+                GameSystemType.MasterSystem or
+                GameSystemType.GameGear or
+                GameSystemType.Genesis or
+                GameSystemType.SegaCD or
+                GameSystemType.Sega32x or
+                GameSystemType.Saturn or
+                GameSystemType.Dreamcast
+                => GameSystemCompany.Sega,
             GameSystemType.PcEngine or
-            GameSystemType.PcEngineCD or
-            GameSystemType.Pc8000 or
-            GameSystemType.PcFx
-            => GameSystemCompany.NEC,
+                GameSystemType.PcEngineCD or
+                GameSystemType.Pc8000 or
+                GameSystemType.PcFx
+                => GameSystemCompany.NEC,
             GameSystemType.NeoGeoCD or
-            GameSystemType.NeoGeoPocket
-            => GameSystemCompany.SNK,
-            _ => GameSystemCompany.Other,
+                GameSystemType.NeoGeoPocket
+                => GameSystemCompany.SNK,
+            _ => GameSystemCompany.Other
         };
     }
 
@@ -258,7 +254,7 @@ public static class GameSystemData
                 GameSystemType.PcEngine => "PC Engine",
                 GameSystemType.PcEngineCD => "PC Engine CD",
                 GameSystemType.Pc8000 => "PC-8000",
-                _ => type.Name(),
+                _ => type.Name()
             },
             DirStructureStyle.EmuDeck => type switch
             {
@@ -314,9 +310,9 @@ public static class GameSystemData
                 GameSystemType.Wasm4 => "wasm4j",
                 GameSystemType.Supervision => "supervision",
                 GameSystemType.WonderSwan => "wonderswan",
-                _ => throw new Exception("Unknown emudeck folder name for {type}"),
+                _ => throw new Exception("Unknown emudeck folder name for {type}")
             },
-            _ => throw new Exception($"Unknown dir structure style")
+            _ => throw new Exception("Unknown dir structure style")
         };
     }
 
@@ -324,7 +320,6 @@ public static class GameSystemData
     {
         return type switch
         {
-
             GameSystemType.GameBoy => [".gb"],
             GameSystemType.GameBoyColor => [".gbc"],
             GameSystemType.GameBoyAdvance => [".gba"],
@@ -333,7 +328,7 @@ public static class GameSystemData
             GameSystemType.Nintendo64 => [".d64", ".ndd", ".n64", ".v64", ".z64"],
             GameSystemType.GameCube => [".iso", ".gcz", ".rvz"],
             GameSystemType.NintendoDS or
-            GameSystemType.NintendoDSi => [".nds"],
+                GameSystemType.NintendoDSi => [".nds"],
             GameSystemType.PokemonMini => [".min"],
             GameSystemType.VirtualBoy => [".vb", ".vboy"],
             GameSystemType.PlayStation => [".cue", ".iso", ".chd"],
@@ -387,11 +382,10 @@ public static class GameSystemData
         {
             GameSystemType.MagnavoxOdyssey2 => 8192,
             GameSystemType.FairchildChannelF or
-            GameSystemType.IntertonVC4000 or
-            GameSystemType.Arcadia2001 or
-            GameSystemType.MegaDuck => 65536,
-            _ => 0,
+                GameSystemType.IntertonVC4000 or
+                GameSystemType.Arcadia2001 or
+                GameSystemType.MegaDuck => 65536,
+            _ => 0
         };
     }
-
 }

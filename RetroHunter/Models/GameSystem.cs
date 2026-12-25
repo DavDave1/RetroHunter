@@ -1,60 +1,56 @@
-﻿
-using RetroHunter.Utils.Matchers;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 using static RetroHunter.Models.GameSystemData;
 
-namespace RetroHunter.Models
+namespace RetroHunter.Models;
+
+public class GameSystem : ModelBase
 {
-    public class GameSystem : ModelBase
+    public GameSystem()
     {
-        public GameSystemType GameSystemType { get; set; }
+    }
 
-        [JsonIgnore]
-        public int RaId => (int)GameSystemType;
+    public GameSystem(GameSystemType type)
+    {
+        GameSystemType = type;
+    }
 
-        [JsonIgnore]
-        public string Name => GameSystemType.Name();
+    public GameSystemType GameSystemType { get; set; }
 
-        public string IconUrl { get; set; } = string.Empty;
+    [JsonIgnore] public int RaId => (int)GameSystemType;
 
-        public bool IsChecked { get; set; } = true;
+    [JsonIgnore] public string Name => GameSystemType.Name();
 
-        public DateTime LastUpdate { get; set; } = DateTime.UnixEpoch;
+    public string IconUrl { get; set; } = string.Empty;
 
-        [JsonIgnore]
-        public GameSystemCompany Company => GameSystemType.Company();
+    public bool IsChecked { get; set; } = true;
 
-        [JsonIgnore]
-        public List<string> SupportedExtensions => GameSystemType.Extensions();
+    public DateTime LastUpdate { get; set; } = DateTime.UnixEpoch;
 
-        public List<Game> Games { get; set; } = [];
+    [JsonIgnore] public GameSystemCompany Company => GameSystemType.Company();
 
-        [JsonIgnore]
-        public Ra2DatModel? Root => Parent as Ra2DatModel;
+    [JsonIgnore] public List<string> SupportedExtensions => GameSystemType.Extensions();
 
-        public GameSystem() : base()
-        {
-        }
+    public List<Game> Games { get; set; } = [];
 
-        public GameSystem(GameSystemType type)
-        {
-            GameSystemType = type;
-        }
+    [JsonIgnore] public Ra2DatModel? Root => Parent as Ra2DatModel;
 
-        public IEnumerable<Game> GetGamesMatchingFilter()
-        {
-            return Games.Where(g => g.GameTypes.Count == 0 || g.GameTypes.Intersect(Root!.UserConfig.GameTypesFilter).Any());
-        }
+    public IEnumerable<Game> GetGamesMatchingFilter()
+    {
+        return Games.Where(g =>
+            g.GameTypes.Count == 0 || g.GameTypes.Intersect(Root!.UserConfig.GameTypesFilter).Any());
+    }
 
-        public string GetDirName(DirStructureStyle style) => GameSystemType.FolderName(style);
+    public string GetDirName(DirStructureStyle style)
+    {
+        return GameSystemType.FolderName(style);
+    }
 
-        public void InitParents(Ra2DatModel root)
-        {
-            Parent = root;
-            Games.ForEach(g => g.InitParents(root, this));
-        }
+    public void InitParents(Ra2DatModel root)
+    {
+        Parent = root;
+        Games.ForEach(g => g.InitParents(root, this));
     }
 }

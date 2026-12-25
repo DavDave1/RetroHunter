@@ -4,6 +4,8 @@ namespace DiskReader;
 
 public class RawFileSystemProvider : IFileSystemProvider
 {
+    private readonly IDiskDatakReader _reader;
+
     public RawFileSystemProvider(string filePath, DiskImage.ReadMode readMode)
     {
         var extension = Path.GetExtension(filePath).ToLowerInvariant();
@@ -12,13 +14,16 @@ public class RawFileSystemProvider : IFileSystemProvider
         {
             ".cue" => new BinCueDataReader(filePath, readMode),
             ".chd" => new ChdDataReader(filePath, readMode),
-            _ => throw new NotSupportedException($"Extension {extension} is not supported by OperaFSReader"),
+            _ => throw new NotSupportedException($"Extension {extension} is not supported by OperaFSReader")
         };
 
         _reader.OpenFirstTrack();
     }
 
-    public List<string> GetAllTrackFiles() => _reader?.GetAllTrackFiles() ?? [];
+    public List<string> GetAllTrackFiles()
+    {
+        return _reader.GetAllTrackFiles();
+    }
 
     public byte[] GetVolumeHeader()
     {
@@ -29,22 +34,17 @@ public class RawFileSystemProvider : IFileSystemProvider
 
         return volHeader;
     }
+
     public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
     {
         _reader.OpenFirstTrack(session);
 
         var currTrack = 0;
         while (currTrack < track)
-        {
             if (_reader.OpenNextTrack(session))
-            {
                 currTrack++;
-            }
             else
-            {
                 return false;
-            }
-        }
 
         return _reader.SeekRelative(sector) && _reader.Read(buffer);
     }
@@ -58,6 +58,4 @@ public class RawFileSystemProvider : IFileSystemProvider
     {
         _reader.Dispose();
     }
-
-    private readonly IDiskDatakReader _reader;
 }

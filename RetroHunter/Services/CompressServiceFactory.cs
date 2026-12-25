@@ -1,21 +1,21 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using System;
+using Microsoft.Extensions.Logging;
 using RetroHunter.Models;
-using System;
 
-namespace RetroHunter.Services
+namespace RetroHunter.Services;
+
+public class CompressServiceFactory(ILoggerFactory loggerFactory)
 {
-    public class CompressServiceFactory(ILoggerFactory loggerFactory)
+    public ICompressService CreateCompressService(RetroHunterSettings settings, Rom rom)
     {
-        public ICompressService CreateCompressService(RetroHunterSettings settings, Rom rom)
-        {
-            var game = rom.Game ?? throw new Exception($"Game is null for rom ${rom.RaName}");
-            var gameSystem = game.GameSystem ?? throw new Exception($"GameSystem is null for rom ${game.Name}");
+        var game = rom.Game ?? throw new Exception($"Game is null for rom ${rom.RaName}");
+        var gameSystem = game.GameSystem ?? throw new Exception($"GameSystem is null for rom ${game.Name}");
 
-            return gameSystem.GameSystemType switch
-            {
-                GameSystemData.GameSystemType.GameCube 
+        return gameSystem.GameSystemType switch
+        {
+            GameSystemData.GameSystemType.GameCube
                 => new DolphinTool(loggerFactory.CreateLogger<DolphinTool>(), settings.DolphinToolExePath),
-                GameSystemData.GameSystemType.PlayStation or
+            GameSystemData.GameSystemType.PlayStation or
                 GameSystemData.GameSystemType.PlayStation2 or
                 GameSystemData.GameSystemType.Psp or
                 GameSystemData.GameSystemType.AtariJaguarCD or
@@ -26,7 +26,7 @@ namespace RetroHunter.Services
                 GameSystemData.GameSystemType.NeoGeoCD or
                 GameSystemData.GameSystemType.ThreeDo
                 => new Chdman(loggerFactory.CreateLogger<Chdman>(), settings.ChdmanExePath),
-                GameSystemData.GameSystemType.GameBoy or
+            GameSystemData.GameSystemType.GameBoy or
                 GameSystemData.GameSystemType.GameBoyColor or
                 GameSystemData.GameSystemType.GameBoyAdvance or
                 GameSystemData.GameSystemType.Nes or
@@ -59,8 +59,9 @@ namespace RetroHunter.Services
                 GameSystemData.GameSystemType.Vectrex or
                 GameSystemData.GameSystemType.Supervision or
                 GameSystemData.GameSystemType.WonderSwan
-                => throw new Exception($"zip compression service not yet implemented for {gameSystem.GameSystemType.Name()}"),
-                GameSystemData.GameSystemType.Sg1000 or
+                => throw new Exception(
+                    $"zip compression service not yet implemented for {gameSystem.GameSystemType.Name()}"),
+            GameSystemData.GameSystemType.Sg1000 or
                 GameSystemData.GameSystemType.PcEngineCD or
                 GameSystemData.GameSystemType.AmstradCPC or
                 GameSystemData.GameSystemType.ColecoVision or
@@ -69,8 +70,8 @@ namespace RetroHunter.Services
                 GameSystemData.GameSystemType.Uzebox or
                 GameSystemData.GameSystemType.Wasm4
                 => throw new Exception($"compression service not available for {gameSystem.GameSystemType.Name()}"),
-                _ => throw new Exception($"Compression service not available for unknown game system {gameSystem.GameSystemType.Name()}"),
-            };
-        }
+            _ => throw new Exception(
+                $"Compression service not available for unknown game system {gameSystem.GameSystemType.Name()}")
+        };
     }
 }

@@ -1,17 +1,15 @@
-﻿using RetroHunter.Models;
-using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using System;
 using System.Threading.Tasks;
+using RetroHunter.Models;
 
-namespace RetroHunter.Services
+namespace RetroHunter.Services;
+
+public class CompressProgress
 {
-    public class CompressProgress
-    {
-        public float Percent { get; set; }
-    }
-    public interface ICompressService
-    {
-        public Task CompressRom(UserConfig config, Rom rom, IProgress<CompressProgress>? progress = null);
-    }
+    public float Percent { get; set; }
+}
+
+public interface ICompressService
+{
+    public Task CompressRom(UserConfig config, Rom rom, IProgress<CompressProgress>? progress = null);
 }

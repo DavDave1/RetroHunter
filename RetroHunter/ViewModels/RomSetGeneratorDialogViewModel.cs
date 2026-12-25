@@ -1,36 +1,30 @@
-﻿
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
-using RetroHunter.Persistence;
-using RetroHunter.Services;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using RetroHunter.Persistence;
+using RetroHunter.Services;
 
 namespace RetroHunter.ViewModels;
 
 public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<RomSetGeneratorProgress>
 {
-    [ObservableProperty]
-    private string _currentSystem = string.Empty;
+    private readonly RomSetGenerator _romSetGenerator;
 
-    [ObservableProperty]
-    private string _currentFile = string.Empty;
+    private CancellationTokenSource? _cancellationTokenSrc;
 
-    [ObservableProperty]
-    private int _systemProgress;
+    [ObservableProperty] private string _currentFile = string.Empty;
 
-    [ObservableProperty]
-    private int _totalProgress;
+    [ObservableProperty] private string _currentSystem = string.Empty;
 
-    [ObservableProperty]
-    private List<string> _exceptions = [];
+    [ObservableProperty] private List<string> _exceptions = [];
 
-    public bool FinishedSuccesfully { get; private set; }
+    [ObservableProperty] private int _systemProgress;
 
-    public RomSetGeneratorResult Result { get; private set; } = new();
+    [ObservableProperty] private int _totalProgress;
 
     public RomSetGeneratorDialogViewModel(DbContext context, RomSetGenerator romSetGenerator)
     {
@@ -39,6 +33,10 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
 
         CurrentSystem = $"Building set for {gamesCount} games";
     }
+
+    public bool FinishedSuccesfully { get; private set; }
+
+    public RomSetGeneratorResult Result { get; private set; } = new();
 
     public void Report(RomSetGeneratorProgress value)
     {
@@ -53,14 +51,9 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
     public async Task Cancel()
     {
         if (_cancellationTokenSrc != null)
-        {
             await _cancellationTokenSrc.CancelAsync();
-        }
         else
-        {
             App.CurrentWindow().Close();
-        }
-
     }
 
     [RelayCommand]
@@ -72,7 +65,6 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
         {
             Result = await _romSetGenerator.GenerateSet(this, _cancellationTokenSrc.Token);
             FinishedSuccesfully = true;
-
         }
         catch (Exception ex)
         {
@@ -84,8 +76,4 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
         _cancellationTokenSrc = null;
         App.CurrentWindow().Close();
     }
-
-    private CancellationTokenSource? _cancellationTokenSrc;
-
-    private RomSetGenerator _romSetGenerator;
 }

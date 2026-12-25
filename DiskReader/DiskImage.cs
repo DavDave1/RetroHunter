@@ -1,102 +1,81 @@
-﻿
-using DiskReader.IsoFS;
+﻿using DiskReader.IsoFS;
+using DiskReader.OperaFS;
 
-namespace DiskReader
+namespace DiskReader;
+
+public class DiskImage : IDisposable
 {
-    public class DiskImage : IDisposable
+    public enum ReadMode
     {
-        public enum ReadMode
-        {
-            SkipAudioTracks,
-            TreatAudioTracksAsData
-        }
+        SkipAudioTracks,
+        TreatAudioTracksAsData
+    }
 
-        public DiskImage(string filePath, ReadMode readMode = ReadMode.SkipAudioTracks)
+    private readonly IFileSystemProvider _fsProvider;
+
+    public DiskImage(string filePath, ReadMode readMode = ReadMode.SkipAudioTracks)
+    {
+        if (Path.GetExtension(filePath) == ".iso")
         {
-            if (Path.GetExtension(filePath) == ".iso")
+            _fsProvider = new IsoImageFileSystemProvider(filePath);
+        }
+        else
+        {
+            var fsProvider = (CreateProvider(filePath, readMode, ProviderType.RawIso) ?? CreateProvider(filePath, readMode, ProviderType.Opera)) ??
+                             CreateProvider(filePath, readMode, ProviderType.Raw);
+
+            _fsProvider = fsProvider ?? throw new UnsupportedFormatException($"Unknown filesystem for {filePath}");
+        }
+    }
+
+    public void Dispose()
+    {
+        _fsProvider.Dispose();
+    }
+
+    public List<string> GetAllTrackFiles()
+    {
+        return _fsProvider.GetAllTrackFiles();
+    }
+
+    public byte[]? ReadFile(string filename)
+    {
+        return _fsProvider.ReadFile(filename);
+    }
+
+    public byte[] GetVolumeHeader()
+    {
+        return _fsProvider.GetVolumeHeader();
+    }
+
+    public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
+    {
+        return _fsProvider.ReadDataRaw(buffer, sector, track, session);
+    }
+
+    private static IFileSystemProvider? CreateProvider(string filePath, ReadMode mode, ProviderType type)
+    {
+        try
+        {
+            return type switch
             {
-                _fsProvider = new IsoImageFileSystemProvider(filePath);
-            }
-            else
-            {
-
-                var fsProvider = CreateProvider(filePath, readMode, ProviderType.RawIso);
-
-                if (fsProvider == null)
-                {
-                    fsProvider = CreateProvider(filePath, readMode, ProviderType.Opera);
-                }
-
-                if (fsProvider == null)
-                {
-                    fsProvider = CreateProvider(filePath, readMode, ProviderType.Raw);
-                }
-
-                if (fsProvider == null)
-                {
-                    throw new UnsupportedFormatException($"Unknown filesystem for {filePath}");
-                }
-
-                _fsProvider = fsProvider;
-            }
+                ProviderType.RawIso => new RawIsoFileSystemProvider(filePath, mode),
+                ProviderType.Opera => new OperaFileSystemProvider(filePath, mode),
+                _ => new RawFileSystemProvider(filePath, mode)
+            };
         }
-
-        public List<string> GetAllTrackFiles()
+        catch (UnsupportedFormatException)
         {
-            return _fsProvider.GetAllTrackFiles() ?? [];
         }
 
-        public byte[]? ReadFile(string filename)
-        {
-            return _fsProvider.ReadFile(filename);
-        }
-
-        public byte[]? GetVolumeHeader()
-        {
-            return _fsProvider.GetVolumeHeader();
-        }
-
-        public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
-        {
-            return _fsProvider.ReadDataRaw(buffer, sector, track, session);
-        }
+        return null;
+    }
 
 
-        private enum ProviderType
-        {
-            RawIso,
-            Opera,
-            Raw
-        }
-        private static IFileSystemProvider? CreateProvider(string filePath, ReadMode mode, ProviderType type)
-        {
-            try
-            {
-                if (type == ProviderType.RawIso)
-                {
-                    return new RawIsoFileSystemProvider(filePath, mode);
-                }
-                else if (type == ProviderType.Opera)
-                {
-                    return new OperaFS.OperaFileSystemProvider(filePath, mode);
-                }
-                else
-                {
-                    return new RawFileSystemProvider(filePath, mode);
-                }
-            }
-            catch (UnsupportedFormatException)
-            {
-            }
-
-            return null;
-        }
-
-        public void Dispose()
-        {
-            _fsProvider.Dispose();
-        }
-
-        private readonly IFileSystemProvider _fsProvider;
+    private enum ProviderType
+    {
+        RawIso,
+        Opera,
+        Raw
     }
 }

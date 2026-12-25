@@ -1,19 +1,16 @@
-﻿using System.Xml;
+﻿namespace DiskReader;
 
-namespace DiskReader
+public interface IDiskDatakReader : IDisposable
 {
-    public interface IDiskDatakReader : IDisposable
-    {
-        bool Seek(uint lba);
+    bool Seek(uint lba);
 
-        bool SeekRelative(uint lba);
+    bool SeekRelative(uint lba);
 
-        bool Read(byte[] buffer);
+    bool Read(byte[] buffer);
 
-        List<string> GetAllTrackFiles();
+    List<string> GetAllTrackFiles();
 
-        bool OpenFirstTrack(uint session = 1);
+    bool OpenFirstTrack(uint session = 1);
 
-        bool OpenNextTrack(uint session = 1);
-    }
+    bool OpenNextTrack(uint session = 1);
 }

@@ -4,7 +4,6 @@ namespace RomPatcher;
 
 public class Patcher(string patchFile, Stream source, string targetRom)
 {
-
     // Create patched rom and return its crc32 checksum
     public async Task<uint> ApplyPatch()
     {
@@ -19,7 +18,7 @@ public class Patcher(string patchFile, Stream source, string targetRom)
             throw new ArgumentException("Invalid source ROM");
 
         // Prepare target
-        using var target = File.Open(targetRom, FileMode.Create);
+        await using var target = File.Open(targetRom, FileMode.Create);
         target.Seek(0, SeekOrigin.Begin);
 
         var sourceStream = new BpsStream(source);
@@ -31,16 +30,13 @@ public class Patcher(string patchFile, Stream source, string targetRom)
             await action.Apply(sourceStream, targetStream);
         }
 
-        uint targetChecksum = await ComputeChecksum(target);
+        var targetChecksum = await ComputeChecksum(target);
 
-        if (targetChecksum != bps.TargetChecksum)
-        {
-            File.Delete(targetRom);
-            throw new Exception("Generated wrong invalid patched ROM");
+        if (targetChecksum == bps.TargetChecksum) return targetChecksum;
+        
+        File.Delete(targetRom);
+        throw new Exception("Generated wrong invalid patched ROM");
 
-        }
-
-        return targetChecksum;
     }
 
     public static async Task<uint> GetSourceCrc32(string patchFile)

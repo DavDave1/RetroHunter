@@ -1,10 +1,10 @@
-﻿using RetroHunter.Models;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
+using RetroHunter.Models;
 
-namespace RetroHunter.Utils.Matchers
+namespace RetroHunter.Utils.Matchers;
+
+public class SnesMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
+    : HeaderSkipBySizeMatcher(system, romsDictionary)
 {
-    public class SnesMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : HeaderSkipBySizeMatcher(system, romsDictionary)
-    {
-        public override int MultipleSize => 8192;
-    }
+    public override int MultipleSize => 8192;
 }

@@ -1,63 +1,50 @@
-﻿using DiskReader;
-using RetroHunter.Models;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using DiskReader;
+using RetroHunter.Models;
 
-namespace RetroHunter.Utils.Matchers
+namespace RetroHunter.Utils.Matchers;
+
+public class Ps2Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
 {
-    public class Ps2Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
+    protected static readonly MD5 _hasher = MD5.Create();
+
+    public override (Rom?, List<string>) FindRom(FileInfo file)
     {
-        public override (Rom?, List<string>) FindRom(FileInfo file)
-        {
-            if (!MatchesExtension(file))
-            {
-                return (null, [file.FullName]);
-            }
+        if (!MatchesExtension(file)) return (null, [file.FullName]);
 
-            using var cdImage = new DiskImage(file.FullName);
+        using var cdImage = new DiskImage(file.FullName);
 
-            var systemCnfData = cdImage.ReadFile("SYSTEM.CNF");
+        var systemCnfData = cdImage.ReadFile("SYSTEM.CNF");
 
-            if (systemCnfData == null)
-            {
-                return (null, [file.FullName]);
-            }
+        if (systemCnfData == null) return (null, [file.FullName]);
 
-            var systemCnf = Encoding.UTF8.GetString(systemCnfData);
+        var systemCnf = Encoding.UTF8.GetString(systemCnfData);
 
-            var bootLine = systemCnf.Split('\n').FirstOrDefault();
+        var bootLine = systemCnf.Split('\n').FirstOrDefault();
 
-            if (bootLine == null)
-            {
-                return (null, [file.FullName]);
-            }
+        if (bootLine == null) return (null, [file.FullName]);
 
-            var exeFilePath = bootLine.Split("=").Last().Trim();
+        var exeFilePath = bootLine.Split("=").Last().Trim();
 
-            var exeFileName = exeFilePath.Replace("cdrom0:\\", "").Replace(";1", "");
+        var exeFileName = exeFilePath.Replace("cdrom0:\\", "").Replace(";1", "");
 
-            var exeFileData = cdImage.ReadFile(exeFileName);
+        var exeFileData = cdImage.ReadFile(exeFileName);
 
-            if (exeFileData == null)
-            {
-                return (null, [file.FullName]);
-            }
+        if (exeFileData == null) return (null, [file.FullName]);
 
-            var exeNameToHash = Encoding.ASCII.GetBytes(exeFileName);
+        var exeNameToHash = Encoding.ASCII.GetBytes(exeFileName);
 
-            _hasher.Initialize();
-            _hasher.TransformBlock(exeNameToHash, 0, exeNameToHash.Length, null, 0);
-            _hasher.TransformFinalBlock(exeFileData, 0, exeFileData.Length);
+        _hasher.Initialize();
+        _hasher.TransformBlock(exeNameToHash, 0, exeNameToHash.Length, null, 0);
+        _hasher.TransformFinalBlock(exeFileData, 0, exeFileData.Length);
 
-            var rom = MatchRomByHash(Convert.ToHexStringLower(_hasher.Hash!));
+        var rom = MatchRomByHash(Convert.ToHexStringLower(_hasher.Hash!));
 
-            return (rom, cdImage.GetAllTrackFiles());
-        }
-
-        protected static readonly MD5 _hasher = MD5.Create();
+        return (rom, cdImage.GetAllTrackFiles());
     }
 }

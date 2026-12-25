@@ -1,10 +1,6 @@
-﻿
-using System.IO;
+﻿namespace RetroHunter;
 
-namespace RetroHunter
+public static class Constants
 {
-    public static class Constants
-    {
-        public const string RA_BASE_URL = "https://retroachievements.org";
-    }
+    public const string RA_BASE_URL = "https://retroachievements.org";
 }

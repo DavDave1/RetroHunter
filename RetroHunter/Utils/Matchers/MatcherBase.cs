@@ -1,104 +1,98 @@
-﻿using RetroHunter.Models;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using RetroHunter.Models;
 
-namespace RetroHunter.Utils.Matchers
+namespace RetroHunter.Utils.Matchers;
+
+public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> romsDictionary)
 {
-    public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> romsDictionary)
+    private static readonly Dictionary<string, string> _archivesInnerExtensionCache = [];
+
+    private static Dictionary<string, Rom> _romsDictionary = [];
+
+    private ZipArchive? _openArchive;
+    private Stream? _openStream;
+    protected GameSystem System => system;
+
+    public abstract (Rom?, List<string>) FindRom(FileInfo file);
+
+    protected Rom? MatchRomByHash(string hash)
     {
-        protected GameSystem System => system;
+        return romsDictionary.GetValueOrDefault(hash);
+    }
 
-        public abstract (Rom?, List<string>) FindRom(FileInfo file);
 
-        protected Rom? MatchRomByHash(string hash)
+    protected (Stream?, string) Open(FileInfo file, bool matchExtension = false)
+    {
+        var sizeLimit = system.GameSystemType.RomSizeLimit();
+
+        if (sizeLimit > 0 && sizeLimit < GetFileSize(file)) return (null, "");
+
+        if (IsCompressed(file)) return OpenArchive(file, matchExtension);
+
+        if (matchExtension && !system.SupportedExtensions.Contains(file.Extension)) return (null, "");
+
+        _openStream = file.OpenRead();
+        return (_openStream, file.Extension);
+    }
+
+
+    protected void Close()
+    {
+        _openStream?.Dispose();
+        _openArchive?.Dispose();
+    }
+
+    protected static long GetFileSize(FileInfo file)
+    {
+        if (IsCompressed(file))
         {
-            return romsDictionary.GetValueOrDefault(hash);
+            using var archive = ZipFile.OpenRead(file.FullName);
+            return archive.Entries.FirstOrDefault()?.Length ?? 0;
         }
 
+        return file.Length;
+    }
 
-        protected (Stream?, string) Open(FileInfo file, bool matchExtension = false)
+    protected bool MatchesExtension(FileInfo file)
+    {
+        return system.SupportedExtensions.Contains(file.Extension);
+    }
+
+    private (Stream?, string) OpenArchive(FileInfo file, bool matchExtension = false)
+    {
+        var cachedExtension = _archivesInnerExtensionCache.GetValueOrDefault(file.FullName);
+
+        if (matchExtension && cachedExtension != null && !system.SupportedExtensions.Contains(cachedExtension))
+            return (null, "");
+
+        _openArchive = ZipFile.OpenRead(file.FullName);
+
+        var firstEntry = _openArchive.Entries.FirstOrDefault();
+        if (firstEntry == null)
         {
-            var sizeLimit = system.GameSystemType.RomSizeLimit();
-
-            if (sizeLimit > 0 && sizeLimit < GetFileSize(file))
-            {
-                return (null, "");
-            }
-
-            if (IsCompressed(file))
-            {
-                return OpenArchive(file, matchExtension);
-            }
-
-            if (matchExtension && !system.SupportedExtensions.Contains(file.Extension))
-            {
-                return (null, "");
-            }
-
-            _openStream = file.OpenRead();
-            return (_openStream, file.Extension);
+            Close();
+            return (null, "");
         }
 
+        var extension = Path.GetExtension(firstEntry.FullName).ToLower();
+        _archivesInnerExtensionCache[file.FullName] = extension;
 
-        protected void Close()
+        if (matchExtension && !system.SupportedExtensions.Contains(extension))
         {
-            _openStream?.Dispose();
-            _openArchive?.Dispose();
+            Close();
+            return (null, "");
         }
 
-        protected static long GetFileSize(FileInfo file)
-        {
-            if (IsCompressed(file))
-            {
-                using var archive = ZipFile.OpenRead(file.FullName);
-                return archive.Entries.FirstOrDefault()?.Length ?? 0;
-            }
+        _openStream = firstEntry.Open();
 
-            return file.Length;
-        }
+        return (_openStream, extension);
+    }
 
-        protected bool MatchesExtension(FileInfo file) => system.SupportedExtensions.Contains(file.Extension);
-
-        private (Stream?, string) OpenArchive(FileInfo file, bool matchExtension = false)
-        {
-            var cachedExtension = _archivesInnerExtensionCache.GetValueOrDefault(file.FullName);
-
-            if (matchExtension && cachedExtension != null && !system.SupportedExtensions.Contains(cachedExtension))
-            {
-                return (null, "");
-            }
-
-            _openArchive = ZipFile.OpenRead(file.FullName);
-
-            var firstEntry = _openArchive.Entries.FirstOrDefault();
-            if (firstEntry == null)
-            {
-                Close();
-                return (null, "");
-            }
-
-            var extension = Path.GetExtension(firstEntry.FullName).ToLower();
-            _archivesInnerExtensionCache[file.FullName] = extension;
-
-            if (matchExtension && !system.SupportedExtensions.Contains(extension))
-            {
-                Close();
-                return (null, "");
-            }
-
-            _openStream = firstEntry.Open();
-
-            return (_openStream, extension);
-        }
-        private static bool IsCompressed(FileInfo file) => file.Extension == ".zip";
-
-        private static Dictionary<string, string> _archivesInnerExtensionCache = [];
-
-        private static Dictionary<string, Rom> _romsDictionary = [];
-
-        private ZipArchive? _openArchive;
-        private Stream? _openStream;
+    private static bool IsCompressed(FileInfo file)
+    {
+        return file.Extension == ".zip";
     }
 }

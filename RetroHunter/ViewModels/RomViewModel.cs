@@ -1,84 +1,76 @@
-﻿using Avalonia.Controls;
+﻿using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RetroHunter.Models;
 using RetroHunter.Utils;
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
 
-namespace RetroHunter.ViewModels
+namespace RetroHunter.ViewModels;
+
+public partial class RomViewModel : TreeViewItemModel
 {
-    public partial class RomViewModel : TreeViewItemModel
+    private readonly MainViewModel _mainVm;
+
+    public GameViewModel Parent;
+
+    [ObservableProperty] private bool _isRomLinked;
+
+    [ObservableProperty] private bool _isRomValid;
+
+    [ObservableProperty] private Rom _rom;
+
+    public RomViewModel(MainViewModel mainVm, GameViewModel parent, Rom rom)
     {
-        public RomViewModel(MainViewModel mainVm, GameViewModel parent, Rom rom) : base()
+        Rom = rom;
+        Title = rom.RaName;
+        _mainVm = mainVm;
+        Parent = parent;
+        IsRomValid = Rom.Exists();
+        IsRomLinked = Rom.RomFiles.Count > 0;
+    }
+
+    public bool HasPatch => Rom.PatchUrl != string.Empty;
+    protected override bool CanCompress => true;
+
+    [RelayCommand]
+    private async Task ApplyPatch()
+    {
+        await _mainVm.ApplyPatch(this);
+        IsRomValid = Rom.Exists();
+        IsRomLinked = Rom.RomFiles.Count > 0;
+        Parent.UpdateStatus();
+    }
+
+    [RelayCommand]
+    private async Task Compress()
+    {
+        await _mainVm.Compress(Rom);
+    }
+
+    [RelayCommand]
+    private async Task OpenInExplorer()
+    {
+        var romDir = new FileInfo(Rom.RomFiles.First().AbsolutePath()).Directory;
+        if (romDir != null) await App.MainWindow().Launcher.LaunchDirectoryInfoAsync(romDir);
+    }
+
+    [RelayCommand]
+    private async Task DeleteRom()
+    {
+        try
         {
-            Rom = rom;
-            Title = rom.RaName;
-            _mainVm = mainVm;
-            Parent = parent;
-            IsRomValid = Rom.Exists();
-            IsRomLinked = Rom.RomFiles.Count > 0;
-        }
-
-        [ObservableProperty]
-        private Rom _rom;
-
-        [ObservableProperty]
-        private bool _isRomValid;
-
-        [ObservableProperty]
-        private bool _isRomLinked;
-
-        public GameViewModel Parent;
-
-        public bool HasPatch => Rom.PatchUrl != string.Empty;
-
-        [RelayCommand]
-        private async Task ApplyPatch()
-        {
-            await _mainVm.ApplyPatch(this);
-            IsRomValid = Rom.Exists();
-            IsRomLinked = Rom.RomFiles.Count > 0;
+            Rom.RomFiles.ForEach(rf => FileUtils.MoveToTrash(rf.AbsolutePath()));
+            Rom.RomFiles = [];
+            IsRomLinked = false;
+            IsRomValid = false;
             Parent.UpdateStatus();
         }
-
-        [RelayCommand]
-        private async Task Compress()
+        catch (Exception ex)
         {
-            await _mainVm.Compress(Rom);
+            await App.ShowError("Failed to delete ROM file", $"Failed to move ${Rom.RaName} to trash:\n${ex.Message}");
         }
-
-        [RelayCommand]
-        private async Task OpenInExplorer()
-        {
-            var romDir = new FileInfo(Rom.RomFiles.First().AbsolutePath()).Directory;
-            if (romDir != null)
-            {
-                await App.MainWindow().Launcher.LaunchDirectoryInfoAsync(romDir);
-            }
-        }
-
-        [RelayCommand]
-        private async Task DeleteRom()
-        {
-            try
-            {
-                Rom.RomFiles.ForEach(rf => FileUtils.MoveToTrash(rf.AbsolutePath()));
-                Rom.RomFiles = [];
-                IsRomLinked = false;
-                IsRomValid = false;
-                Parent.UpdateStatus();
-            }
-            catch (Exception ex)
-            {
-                await App.ShowError("Failed to delete ROM file", $"Failed to move ${Rom.RaName} to trash:\n${ex.Message}");
-            }
-        }
-        protected override bool CanCompress => true;
-
-        private readonly MainViewModel _mainVm;
     }
 }

@@ -9,25 +9,28 @@ namespace RetroHunter.ViewModels;
 
 public partial class NewProjectDialogViewModel(SettingsManager settingsManager) : ViewModelBase
 {
-    [ObservableProperty]
-    private bool _wasCanceled = true;
+    private static readonly FilePickerFileType RetroHunterDb = new("RetroHunter DB")
+    {
+        Patterns = ["*.json"],
+        AppleUniformTypeIdentifiers = ["public.json"],
+        MimeTypes = ["json/*"]
+    };
 
-    [ObservableProperty]
-    private string _projectFilePath = "";
+    [ObservableProperty] private bool _newProject;
 
-    [ObservableProperty]
-    private bool _newProject;
+    [ObservableProperty] private string _projectFilePath = "";
+
+    [ObservableProperty] private bool _wasCanceled = true;
 
     [RelayCommand]
     private async Task OpenExisting()
     {
-        var opts = new FilePickerOpenOptions()
+        var opts = new FilePickerOpenOptions
         {
             AllowMultiple = false,
             Title = "Open RetroHunter DB file",
             FileTypeFilter = [RetroHunterDb],
-            SuggestedFileName = "RetroHunter.json",
-
+            SuggestedFileName = "RetroHunter.json"
         };
         var result = await App.CurrentWindow().StorageProvider.OpenFilePickerAsync(opts);
 
@@ -43,13 +46,11 @@ public partial class NewProjectDialogViewModel(SettingsManager settingsManager) 
     [RelayCommand]
     private async Task CreateNew()
     {
-
-        var opts = new FilePickerSaveOptions()
+        var opts = new FilePickerSaveOptions
         {
             Title = "Create RetroHunter DB file",
             FileTypeChoices = [RetroHunterDb],
-            SuggestedFileName = "RetroHunter.json",
-
+            SuggestedFileName = "RetroHunter.json"
         };
         var result = await App.CurrentWindow().StorageProvider.SaveFilePickerAsync(opts);
 
@@ -67,22 +68,13 @@ public partial class NewProjectDialogViewModel(SettingsManager settingsManager) 
         ProjectFilePath = settingsManager.Settings.LatestDbPath;
         if (ProjectFilePath != string.Empty)
         {
-
             WasCanceled = false;
             App.CurrentWindow().Close();
         }
     }
 
-    private static readonly FilePickerFileType RetroHunterDb = new("RetroHunter DB")
-    {
-        Patterns = ["*.json"],
-        AppleUniformTypeIdentifiers = ["public.json"],
-        MimeTypes = ["json/*"]
-    };
-
     private async Task UpdateLatestProjectPath(string path)
     {
-
         ProjectFilePath = path;
         WasCanceled = false;
         settingsManager.Settings.LatestDbPath = ProjectFilePath;

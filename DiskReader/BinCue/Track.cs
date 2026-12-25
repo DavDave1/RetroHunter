@@ -1,18 +1,7 @@
-
 namespace DiskReader.BinCue;
 
 public class Track
 {
-    public class TrackIndex
-    {
-        public uint nr;
-        public uint mm;
-        public uint ss;
-        public uint ff;
-
-        public uint SectorsOffset => (mm * 60) + ss * 75 + ff;
-    }
-
     public enum ETrackType
     {
         Mode1,
@@ -52,10 +41,19 @@ public class Track
         TrackType switch
         {
             ETrackType.Audio => SectorSize,
-            _ => 2048,
+            _ => 2048
         };
 
     public ETrackType TrackType { get; set; }
     public List<TrackIndex> Indices { get; set; } = [];
-}
 
+    public class TrackIndex
+    {
+        public uint ff;
+        public uint mm;
+        public uint nr;
+        public uint ss;
+
+        public uint SectorsOffset => mm * 60 + ss * 75 + ff;
+    }
+}

@@ -1,6 +1,4 @@
 ﻿using Avalonia.Controls;
-using Avalonia.Interactivity;
-using RetroHunter.ViewModels;
 
 namespace RetroHunter.Views;
 

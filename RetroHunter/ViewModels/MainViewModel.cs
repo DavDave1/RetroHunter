@@ -14,44 +14,43 @@ using RetroHunter.Persistence;
 using RetroHunter.Services;
 using RetroHunter.Utils;
 using RetroHunter.Views;
-using SharpCompress.Readers;
+using RomPatcher;
 
 namespace RetroHunter.ViewModels;
 
 public partial class MainViewModel : ViewModelBase
 {
-    [ObservableProperty]
-    public ObservableCollection<GameSystemCompanyViewModel> _companyList = [];
+    [ObservableProperty] public ObservableCollection<GameSystemCompanyViewModel> _companyList = [];
 
-    [ObservableProperty]
-    private ObservableCollection<GameViewModel> _gamesList = [];
+    protected DbContext _dbContext = null!;
 
-    [ObservableProperty]
-    private GameSystemViewModel? _selectedSystem;
+    [ObservableProperty] public GameViewModel? _detailGame;
 
-    [ObservableProperty]
-    private string _statusMessage = string.Empty;
+    [ObservableProperty] private ObservableCollection<GameViewModel> _gamesList = [];
 
-    [ObservableProperty]
-    private bool _progressIndeterminate = false;
+    [ObservableProperty] private bool _hasSelectedGame;
 
-    [ObservableProperty]
-    private int _progressValue = 0;
+    private CancellationTokenSource _loadingDetailsCancellation = new();
 
-    [ObservableProperty]
-    private RaUserProfile _userProfile = new();
+    [ObservableProperty] private bool _progressIndeterminate;
+
+    [ObservableProperty] private int _progressValue;
+
+    protected RaClient _raClient = null!;
+
+    [ObservableProperty] private GameViewModel? _selectedGame;
+
+    [ObservableProperty] private GameSystemViewModel? _selectedSystem;
+
+    protected IServiceProvider _serviceProvier = null!;
+    protected SettingsManager _settingsManager = null!;
+
+    [ObservableProperty] private string _statusMessage = string.Empty;
 
     [ObservableProperty]
     private Bitmap? _userIcon = ImageHelper.LoadFromResource(new Uri("avares://RetroHunter/Assets/question.png"));
 
-    [ObservableProperty]
-    private GameViewModel? _selectedGame;
-
-    [ObservableProperty]
-    public GameViewModel? _detailGame;
-
-    [ObservableProperty]
-    private bool _hasSelectedGame = false;
+    [ObservableProperty] private RaUserProfile _userProfile = new();
 
     public MainViewModel(IServiceProvider serviceProvider)
     {
@@ -63,14 +62,13 @@ public partial class MainViewModel : ViewModelBase
         var systems = _dbContext.GetSystems().ToList();
         var companyList = new ObservableCollection<GameSystemCompanyViewModel>();
         foreach (var company in Enum.GetValues<GameSystemCompany>())
-        {
-            companyList.Add(new(this, company, [.. systems.Where(gs => gs.Company == company).OrderBy(gs => gs.Name)]));
-        }
+            companyList.Add(new GameSystemCompanyViewModel(this, company,
+                [.. systems.Where(gs => gs.Company == company).OrderBy(gs => gs.Name)]));
         CompanyList = companyList;
     }
 
     /// <summary>
-    /// Used for designer
+    ///     Used for designer
     /// </summary>
     public MainViewModel()
     {
@@ -81,7 +79,6 @@ public partial class MainViewModel : ViewModelBase
     {
         try
         {
-
             var dialog = new NewProjectDialog();
 
             var vm = new NewProjectDialogViewModel(_settingsManager);
@@ -94,7 +91,7 @@ public partial class MainViewModel : ViewModelBase
                 await LoadModel();
             }
         }
-        catch(Exception e)
+        catch (Exception e)
         {
             await App.ShowError("Failed to load project", e.Message);
         }
@@ -145,7 +142,6 @@ public partial class MainViewModel : ViewModelBase
 
             await _dbContext.SaveChangesAsync();
             await App.ShowInfo("Data Fetching Successfull", "All sistems succesfully updated.");
-
         }
         catch (Exception e)
         {
@@ -169,16 +165,11 @@ public partial class MainViewModel : ViewModelBase
         await dialog.ShowDialog<RomSetGeneratorProgressDialog?>(App.CurrentWindow());
 
         if (vm.FinishedSuccesfully)
-        {
             await App.ShowInfo("Rom Set Generation Complete",
                 $"removed {vm.Result.RemovedRoms} roms and added {vm.Result.AddedRoms} roms");
-
-        }
         else
-        {
             await App.ShowError("Rom Set Generation Finished with error",
                 $"removed {vm.Result.RemovedRoms} roms and added {vm.Result.AddedRoms} roms");
-        }
 
 
         await _dbContext.SaveChangesAsync();
@@ -188,16 +179,12 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     public async Task FetchUserProfile()
     {
-        if (_settingsManager.Settings.RaName == string.Empty)
-        {
-            return;
-        }
+        if (_settingsManager.Settings.RaName == string.Empty) return;
 
         try
         {
             UserProfile = await _raClient.GetUserProfile();
             UserIcon = await ImageHelper.LoadFromWeb(new Uri(UserProfile.UserPic));
-
         }
         catch (Exception ex)
         {
@@ -223,20 +210,14 @@ public partial class MainViewModel : ViewModelBase
                 await dialog.ShowDialog<NewProjectDialogViewModel?>(App.MainWindow());
 
                 if (!vm.WasCanceled)
-                {
                     await _dbContext.LoadModelAsync(vm.ProjectFilePath, vm.NewProject);
-                }
                 else
-                {
                     App.CurrentWindow().Close();
-                }
             }
 
             var systems = _dbContext.GetSystems().ToList();
             foreach (var cvm in CompanyList)
-            {
                 cvm.RefreshModel([.. systems.Where(gs => gs.Company == cvm.Company).OrderBy(gs => gs.Name)]);
-            }
 
             SelectedSystem = null;
             GamesList = [];
@@ -250,7 +231,9 @@ public partial class MainViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    public async Task ShowReport() { }
+    public async Task ShowReport()
+    {
+    }
 
     public async Task ApplyPatch(RomViewModel romViewModel)
     {
@@ -267,14 +250,12 @@ public partial class MainViewModel : ViewModelBase
             await patchArchive.ExtractPatch();
 
             var patches = patchArchive.FindPatchByName(rom.RaName, "bps");
-            if (!patches.Any())
-            {
-                patches = patchArchive.FindPatchByExtension("bps"); 
-            }
+            if (!patches.Any()) patches = patchArchive.FindPatchByExtension("bps");
 
             if (!patches.Any())
             {
-                await App.ShowError("Failed to find patch file", "Patch archive does not contain any supported patch file.\nSupported patch extensions are: .bps");
+                await App.ShowError("Failed to find patch file",
+                    "Patch archive does not contain any supported patch file.\nSupported patch extensions are: .bps");
                 return;
             }
 
@@ -290,20 +271,16 @@ public partial class MainViewModel : ViewModelBase
 
                 await dialog.ShowDialog(App.MainWindow());
 
-                if (patchSelectVm.SelectedPatch == null)
-                {
-                    return;
-                }
+                if (patchSelectVm.SelectedPatch == null) return;
 
                 patchFile = patchSelectVm.SelectedPatch.FullName;
-
             }
             else
             {
                 patchFile = patches.First().FullName;
             }
 
-            var sourceCrc = await RomPatcher.Patcher.GetSourceCrc32(patchFile);
+            var sourceCrc = await Patcher.GetSourceCrc32(patchFile);
 
             // Find source rom
             var sourceRomFile = rom.Game?.GameSystem?.Games
@@ -314,20 +291,23 @@ public partial class MainViewModel : ViewModelBase
 
             if (sourceRomFile == null)
             {
-                await App.ShowError("Failed to find source ROM", $"Failed to find source ROM for {rom.RaName}.\nPlease select manually");
+                await App.ShowError("Failed to find source ROM",
+                    $"Failed to find source ROM for {rom.RaName}.\nPlease select manually");
 
                 var extensions = rom.Game!.GameSystem!.GameSystemType.Extensions().Select(e => $"*{e}");
-                var opts = new FilePickerOpenOptions()
+                var opts = new FilePickerOpenOptions
                 {
                     AllowMultiple = false,
                     Title = $"Select ROM file for {rom.RaName}",
-                    FileTypeFilter = [new("Rom File")
+                    FileTypeFilter =
+                    [
+                        new FilePickerFileType("Rom File")
                         {
                             Patterns = [.. extensions, "*.zip"],
                             AppleUniformTypeIdentifiers = ["zip"],
                             MimeTypes = ["application/*"]
-                        }],
-
+                        }
+                    ]
                 };
 
                 // Keep asking for rom file, until either a matching one is provided or user cancels the command
@@ -336,10 +316,7 @@ public partial class MainViewModel : ViewModelBase
                     var result = await App.CurrentWindow().StorageProvider.OpenFilePickerAsync(opts);
 
                     // user cancelled selection, end command
-                    if (result == null || result.Count == 0)
-                    {
-                        return;
-                    }
+                    if (result == null || result.Count == 0) return;
 
                     // Create a temp RomFile object, just to open the related file stream.
                     // Actual database objec will be created by RomSetGenerator
@@ -358,12 +335,10 @@ public partial class MainViewModel : ViewModelBase
                     {
                         sourceRomFile = rf;
                         break;
-                    } 
-                    else
-                    {
-                        await App.ShowError("Failed to find source ROM", $"Selected source rom is not valid, please select another file.");
                     }
 
+                    await App.ShowError("Failed to find source ROM",
+                        "Selected source rom is not valid, please select another file.");
                 }
             }
 
@@ -372,7 +347,6 @@ public partial class MainViewModel : ViewModelBase
             await _dbContext.SaveChangesAsync();
 
             await App.ShowInfo("Patch applied", $"Succesfully created {rom.RaName} from patch");
-
         }
         catch (Exception e)
         {
@@ -397,9 +371,10 @@ public partial class MainViewModel : ViewModelBase
             await _dbContext.SaveChangesAsync();
 
             var ratio = 100 * rom.GetSize() / (float)sizeBefore;
-            await App.ShowInfo("ROM compression completed", $"ROM {rom.RaName} compressed successfully.\nCompression ratio: {ratio:F1}");
+            await App.ShowInfo("ROM compression completed",
+                $"ROM {rom.RaName} compressed successfully.\nCompression ratio: {ratio:F1}");
         }
-        catch(Exception ex)
+        catch (Exception ex)
         {
             await App.ShowError($"Failed to compress {rom.RaName}", ex.Message);
         }
@@ -423,6 +398,7 @@ public partial class MainViewModel : ViewModelBase
         HasSelectedGame = value != null;
         _ = Task.Run(LoadDetails);
     }
+
     private async Task LoadDetails()
     {
         if (SelectedGame != null)
@@ -432,23 +408,33 @@ public partial class MainViewModel : ViewModelBase
             DetailGame = SelectedGame;
         }
     }
-
-    protected IServiceProvider _serviceProvier = null!;
-    protected DbContext _dbContext = null!;
-    protected RaClient _raClient = null!;
-    protected SettingsManager _settingsManager = null!;
-
-    private CancellationTokenSource _loadingDetailsCancellation = new();
-
 }
 
 internal class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
 {
+    private readonly MainViewModel _vm;
+    private int _count;
+    private double _progress;
+    private double _step;
+
     public ScopedTaskProgress(MainViewModel vm, string message, int count = 0)
     {
         _vm = vm;
         SetCount(count);
         SetMessage(message);
+    }
+
+    public void Dispose()
+    {
+        _vm.StatusMessage = "";
+        _vm.ProgressValue = 0;
+        _vm.ProgressIndeterminate = false;
+    }
+
+    public void Report(CompressProgress value)
+    {
+        _progress = value.Percent;
+        _vm.ProgressValue = (int)_progress;
     }
 
     public void SetCount(int count)
@@ -470,22 +456,4 @@ internal class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
     {
         _vm.StatusMessage = message;
     }
-
-    public void Dispose()
-    {
-        _vm.StatusMessage = "";
-        _vm.ProgressValue = 0;
-        _vm.ProgressIndeterminate = false;
-    }
-
-    public void Report(CompressProgress value)
-    {
-        _progress = value.Percent;
-        _vm.ProgressValue = (int)_progress;
-    }
-
-    private readonly MainViewModel _vm;
-    private int _count;
-    private double _step;
-    private double _progress;
 }

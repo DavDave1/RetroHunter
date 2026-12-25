@@ -1,49 +1,41 @@
-﻿using RetroHunter.Models;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using RetroHunter.Models;
 
-namespace RetroHunter.Utils.Matchers
+namespace RetroHunter.Utils.Matchers;
+
+public class Md5Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
 {
-    public class Md5Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
+    protected static readonly MD5 _hasher = MD5.Create();
+
+    // filepath to md5 hash cache
+    private static readonly Dictionary<string, string> _hashesCache = [];
+
+    protected virtual bool CacheHash { get; } = true;
+
+    public override (Rom?, List<string>) FindRom(FileInfo file)
     {
-        public override (Rom?, List<string>) FindRom(FileInfo file)
+        var hash = _hashesCache.GetValueOrDefault(file.FullName);
+
+        if (string.IsNullOrEmpty(hash))
         {
-            var hash = _hashesCache.GetValueOrDefault(file.FullName);
-
-            if (string.IsNullOrEmpty(hash))
-            {
-                var (fileStream, extension) = Open(file, true);
-                if (fileStream == null)
-                {
-                    return (null, [file.FullName]);
-                }
-                hash = ComputeHash(fileStream, extension);
-                Close();
-            }
-
-            var rom = MatchRomByHash(hash);
-
-            if (rom == null && CacheHash)
-            {
-                _hashesCache[file.FullName] = hash;
-            }
-
-            return (rom, [file.FullName]);
+            var (fileStream, extension) = Open(file, true);
+            if (fileStream == null) return (null, [file.FullName]);
+            hash = ComputeHash(fileStream, extension);
+            Close();
         }
 
-        protected virtual bool CacheHash { get; } = true;
+        var rom = MatchRomByHash(hash);
 
-        protected virtual string ComputeHash(Stream fileStream, string extension)
-        {
-            return Convert.ToHexStringLower(_hasher.ComputeHash(fileStream));
-        }
+        if (rom == null && CacheHash) _hashesCache[file.FullName] = hash;
 
-        protected static readonly MD5 _hasher = MD5.Create();
+        return (rom, [file.FullName]);
+    }
 
-        // filepath to md5 hash cache
-        private static readonly Dictionary<string, string> _hashesCache = [];
-
+    protected virtual string ComputeHash(Stream fileStream, string extension)
+    {
+        return Convert.ToHexStringLower(_hasher.ComputeHash(fileStream));
     }
 }

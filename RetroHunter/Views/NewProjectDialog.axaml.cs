@@ -1,5 +1,4 @@
 using Classic.Avalonia.Theme;
-using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace RetroHunter.Views;
 

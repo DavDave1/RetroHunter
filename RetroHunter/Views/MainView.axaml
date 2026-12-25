@@ -8,7 +8,6 @@
     xmlns:i="using:Avalonia.Xaml.Interactivity"
     xmlns:ia="using:Avalonia.Xaml.Interactions.Core"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:models="clr-namespace:RetroHunter.Models"
     xmlns:views="clr-namespace:RetroHunter.Views"
     xmlns:vm="clr-namespace:RetroHunter.ViewModels"
     x:Name="Self"
@@ -73,12 +72,9 @@
                     Orientation="Vertical">
 
                     <TextBlock
-                        Grid.Column="1"
                         HorizontalAlignment="Right"
                         Text="{Binding UserProfile.User}" />
                     <TextBlock
-                        Grid.Row="1"
-                        Grid.Column="1"
                         HorizontalAlignment="Right"
                         IsVisible="{Binding UserProfile.User, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                         Text="{Binding UserProfile.TotalTruePoints}" />
@@ -192,8 +188,6 @@
                 Grid.Column="1"
                 IsVisible="{Binding HasSelectedGame}">
                 <views:GameDetailPanel
-                    Grid.Row="3"
-                    Grid.Column="1"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Stretch"
                     DataContext="{Binding DetailGame}" />

@@ -1,10 +1,12 @@
-using System.Runtime.CompilerServices;
 using DiskReader.Chd;
 
 namespace DiskReader.OperaFS;
 
 public class OperaFileSystemProvider : IFileSystemProvider
 {
+    private readonly IDiskDatakReader _reader;
+    private readonly VolumeHeaderInfo? _volumeHeader;
+
     public OperaFileSystemProvider(string filePath, DiskImage.ReadMode readMode)
     {
         var extension = Path.GetExtension(filePath).ToLowerInvariant();
@@ -13,33 +15,30 @@ public class OperaFileSystemProvider : IFileSystemProvider
         {
             ".cue" => new BinCueDataReader(filePath, readMode),
             ".chd" => new ChdDataReader(filePath, readMode),
-            _ => throw new NotSupportedException($"Extension {extension} is not supported by OperaFSReader"),
+            _ => throw new NotSupportedException($"Extension {extension} is not supported by OperaFSReader")
         };
 
         var volHeaderBuffer = GetVolumeHeader();
 
-        _volumeHeader = new(volHeaderBuffer);
+        _volumeHeader = new VolumeHeaderInfo(volHeaderBuffer);
     }
 
-    public List<string> GetAllTrackFiles() => _reader?.GetAllTrackFiles() ?? [];
+    public List<string> GetAllTrackFiles()
+    {
+        return _reader?.GetAllTrackFiles() ?? [];
+    }
 
     public byte[]? ReadFile(string filename)
     {
         var record = GetFile(filename);
 
-        if (record == null)
-        {
-            return null;
-        }
+        if (record == null) return null;
 
         _reader.Seek(record.Offset);
 
         var buffer = new byte[record.ByteCount];
 
-        if (!_reader.Read(buffer))
-        {
-            return null;
-        }
+        if (!_reader.Read(buffer)) return null;
 
         return buffer;
     }
@@ -54,36 +53,6 @@ public class OperaFileSystemProvider : IFileSystemProvider
         return volHeader;
     }
 
-    private OperaFsEntry? GetFile(string filename)
-    {
-        if (_reader == null || _volumeHeader == null)
-        {
-            return null;
-        }
-
-        _reader.Seek(_volumeHeader.RootDirectoryFirstCopyLocation);
-
-        var currentDir = new OperaFsDirectory(_reader, _volumeHeader.RootDirectoryFirstCopyLocation);
-
-        OperaFsEntry? currentEntry = null;
-        foreach (var dir in filename.Split("/"))
-        {
-            currentEntry = currentDir.Entries.FirstOrDefault(e => e.FileName == dir);
-
-            if (currentEntry == null)
-            {
-                break;
-            }
-
-            if (currentEntry.IsDir())
-            {
-                currentDir = currentEntry.AsDirectory(_reader);
-            }
-        }
-
-        return currentEntry;
-    }
-
     public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
     {
         throw new NotImplementedException();
@@ -94,6 +63,24 @@ public class OperaFileSystemProvider : IFileSystemProvider
         _reader.Dispose();
     }
 
-    private IDiskDatakReader _reader;
-    private VolumeHeaderInfo? _volumeHeader;
+    private OperaFsEntry? GetFile(string filename)
+    {
+        if (_reader == null || _volumeHeader == null) return null;
+
+        _reader.Seek(_volumeHeader.RootDirectoryFirstCopyLocation);
+
+        var currentDir = new OperaFsDirectory(_reader, _volumeHeader.RootDirectoryFirstCopyLocation);
+
+        OperaFsEntry? currentEntry = null;
+        foreach (var dir in filename.Split("/"))
+        {
+            currentEntry = currentDir.Entries.FirstOrDefault(e => e.FileName == dir);
+
+            if (currentEntry == null) break;
+
+            if (currentEntry.IsDir()) currentDir = currentEntry.AsDirectory(_reader);
+        }
+
+        return currentEntry;
+    }
 }

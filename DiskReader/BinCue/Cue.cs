@@ -2,7 +2,20 @@
 
 public class Cue
 {
-    public List<Track> Tracks { get; private set; } = [];
+    private static readonly Dictionary<LineType, string> LINE_START = new()
+    {
+        { LineType.File, "FILE" },
+        { LineType.Track, "TRACK" },
+        { LineType.Index, "INDEX" },
+        { LineType.Catalog, "CATALOG" },
+        { LineType.Comment, "REM" },
+        { LineType.Flags, "FLAGS" }
+    };
+
+    private readonly FileInfo _cueFile;
+    private readonly DiskImage.ReadMode _readMode;
+
+    private int _trackIndex;
 
     public Cue(string filePath, DiskImage.ReadMode readMode)
     {
@@ -13,7 +26,7 @@ public class Cue
         using TextReader reader = new StreamReader(cueStream);
 
         var currLineType = LineType.File;
-        int lineNr = 0;
+        var lineNr = 0;
         uint sessionNr = 1;
 
         while (true)
@@ -21,22 +34,14 @@ public class Cue
             var line = reader.ReadLine()?.TrimStart();
             lineNr++;
 
-            if (line == null)
-            {
-                break;
-            }
+            if (line == null) break;
 
             // ignore
-            if (line.StartsWith(LINE_START[LineType.Catalog]) || line.StartsWith(LINE_START[LineType.Flags]))
-            {
-                continue;
-            }
+            if (line.StartsWith(LINE_START[LineType.Catalog]) || line.StartsWith(LINE_START[LineType.Flags])) continue;
 
             // End of previous file, begin new
             if (currLineType == LineType.Index && !line.StartsWith(LINE_START[LineType.Index]))
-            {
                 currLineType = LineType.File;
-            }
 
             if (line.StartsWith(LINE_START[LineType.Comment]))
             {
@@ -52,9 +57,7 @@ public class Cue
             }
 
             if (!line.StartsWith(LINE_START[currLineType]))
-            {
                 throw new DiskReaderException($"Unexpected tag at line {lineNr}");
-            }
 
             if (currLineType == LineType.File)
             {
@@ -115,17 +118,11 @@ public class Cue
             }
         }
 
-        foreach (var track in Tracks)
-        {
-            track.TrackSize = (int)GetBinLength(track.FilePath);
-        }
+        foreach (var track in Tracks) track.TrackSize = (int)GetBinLength(track.FilePath);
 
         foreach (var track in Tracks)
         {
-            if (track.SectorHeaderSize == 0)
-            {
-                continue;
-            }
+            if (track.SectorHeaderSize == 0) continue;
 
             using var trackFile = new FileInfo(GetBinAbsolutePath(track.FilePath)).OpenRead();
 
@@ -136,18 +133,21 @@ public class Cue
 
             trackFile.ReadExactly(sectorHeader);
 
-            uint minutes = (uint)((sectorHeader[12] >> 4) * 10 + (sectorHeader[12] & 0x0F));
-            uint seconds = (uint)((sectorHeader[13] >> 4) * 10 + (sectorHeader[13] & 0x0F));
-            uint frames = (uint)((sectorHeader[14] >> 4) * 10 + (sectorHeader[14] & 0x0F));
+            var minutes = (uint)((sectorHeader[12] >> 4) * 10 + (sectorHeader[12] & 0x0F));
+            var seconds = (uint)((sectorHeader[13] >> 4) * 10 + (sectorHeader[13] & 0x0F));
+            var frames = (uint)((sectorHeader[14] >> 4) * 10 + (sectorHeader[14] & 0x0F));
 
-            track.FileSectorOffset = ((minutes * 60) + seconds) * 75 + frames - 150 - 16;
+            track.FileSectorOffset = (minutes * 60 + seconds) * 75 + frames - 150 - 16;
         }
     }
+
+    public List<Track> Tracks { get; } = [];
 
     public bool SelectFirstTrack(uint session)
     {
         _trackIndex = Tracks
-            .FindIndex(t => t.SessionNr == session && (_readMode == DiskImage.ReadMode.TreatAudioTracksAsData || t.TrackType != Track.ETrackType.Audio));
+            .FindIndex(t => t.SessionNr == session && (_readMode == DiskImage.ReadMode.TreatAudioTracksAsData ||
+                                                       t.TrackType != Track.ETrackType.Audio));
 
         return _trackIndex >= 0;
     }
@@ -158,11 +158,10 @@ public class Cue
 
         while (_trackIndex < Tracks.Count)
         {
-            if ((Tracks[_trackIndex].SessionNr == session) &&
-                (_readMode == DiskImage.ReadMode.TreatAudioTracksAsData || Tracks[_trackIndex].TrackType != Track.ETrackType.Audio))
-            {
+            if (Tracks[_trackIndex].SessionNr == session &&
+                (_readMode == DiskImage.ReadMode.TreatAudioTracksAsData ||
+                 Tracks[_trackIndex].TrackType != Track.ETrackType.Audio))
                 break;
-            }
 
             _trackIndex++;
         }
@@ -175,7 +174,10 @@ public class Cue
         return new FileInfo(GetBinAbsolutePath(Tracks[_trackIndex].FilePath)).OpenRead();
     }
 
-    public Track CurrentTrack() => Tracks[_trackIndex];
+    public Track CurrentTrack()
+    {
+        return Tracks[_trackIndex];
+    }
 
     public FileStream? GetBin(string fileName)
     {
@@ -187,9 +189,15 @@ public class Cue
         return [_cueFile.FullName, .. Tracks.Select(t => GetBinAbsolutePath(t.FilePath))];
     }
 
-    private long GetBinLength(string fileName) => new FileInfo(GetBinAbsolutePath(fileName)).Length;
+    private long GetBinLength(string fileName)
+    {
+        return new FileInfo(GetBinAbsolutePath(fileName)).Length;
+    }
 
-    private string GetBinAbsolutePath(string fileName) => $"{_cueFile?.Directory?.FullName}/{fileName}";
+    private string GetBinAbsolutePath(string fileName)
+    {
+        return $"{_cueFile?.Directory?.FullName}/{fileName}";
+    }
 
     private enum LineType
     {
@@ -200,19 +208,4 @@ public class Cue
         Comment,
         Flags
     }
-
-    private static readonly Dictionary<LineType, string> LINE_START = new()
-    {
-        { LineType.File, "FILE" },
-        { LineType.Track, "TRACK" },
-        { LineType.Index, "INDEX" },
-        { LineType.Catalog, "CATALOG" },
-        { LineType.Comment, "REM" },
-        { LineType.Flags, "FLAGS" }
-    };
-
-    private readonly FileInfo _cueFile;
-    private readonly DiskImage.ReadMode _readMode;
-
-    private int _trackIndex;
 }

@@ -1,21 +1,42 @@
-
-using System.ComponentModel.DataAnnotations;
 using System.IO.Hashing;
 using System.Text;
-using System.Xml.Linq;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace RomPatcher;
 
-
 /// <summary>
-/// 
-/// https://github.com/blakesmith/rombp/blob/master/docs/bps_spec.md
-///
+///     https://github.com/blakesmith/rombp/blob/master/docs/bps_spec.md
 /// </summary>
-
 public class Bps : IDisposable
 {
+    private readonly Stream _bps;
+
+    private readonly string _patchFile;
+
+    private long _actionsStartPosition;
+
+    private string _metadata = "";
+
+    private uint _patchChecksum;
+
+    private ulong _sourceSize;
+
+    private Bps(string patchFile)
+    {
+        _bps = File.OpenRead(patchFile);
+        _patchFile = patchFile;
+    }
+
+    public uint SourceChecksum { get; private set; }
+
+    public uint TargetChecksum { get; private set; }
+
+    public ulong TargetLength { get; private set; }
+
+    public void Dispose()
+    {
+        _bps.Dispose();
+    }
+
     public static async Task<Bps> Create(string patchFile)
     {
         var bps = new Bps(patchFile);
@@ -25,23 +46,23 @@ public class Bps : IDisposable
         return bps;
     }
 
-    public uint SourceChecksum => _sourceChecksum;
+    public bool IsValid()
+    {
+        return ComputeChecksum() == _patchChecksum;
+    }
 
-    public uint TargetChecksum => _targetChecksum;
-
-    public ulong TargetLength => _tragetSize;
-
-    public bool IsValid() => ComputeChecksum() == _patchChecksum;
-
-    public void BeginRead() => SeekBegin();
+    public void BeginRead()
+    {
+        SeekBegin();
+    }
 
     public async Task<IAction> Next()
     {
-        ulong data = DecodeNumber();
-        ulong commandID = data & 3;
-        ulong length = (data >> 2) + 1;
+        var data = DecodeNumber();
+        var commandId = data & 3;
+        var length = (data >> 2) + 1;
 
-        return commandID switch
+        return commandId switch
         {
             0 => new SourceReadAction(length),
             1 => new TargetReadAction(await ReadData(length)),
@@ -51,19 +72,14 @@ public class Bps : IDisposable
         };
     }
 
-    public bool HasNext() => _bps.Position < _bps.Length - 12;
-
-    public void Reset() => _bps.Seek(_actionsStartPosition, SeekOrigin.Begin);
-
-    public void Dispose()
+    public bool HasNext()
     {
-        _bps.Dispose();
+        return _bps.Position < _bps.Length - 12;
     }
 
-    private Bps(string patchFile)
+    public void Reset()
     {
-        _bps = File.OpenRead(patchFile);
-        _patchFile = patchFile;
+        _bps.Seek(_actionsStartPosition, SeekOrigin.Begin);
     }
 
     private async Task ParseHeader()
@@ -72,15 +88,15 @@ public class Bps : IDisposable
 
         await _bps.ReadExactlyAsync(buffer);
 
-        string bpsId = Encoding.ASCII.GetString(buffer);
+        var bpsId = Encoding.ASCII.GetString(buffer);
 
         if (bpsId != "BPS1")
             throw new ArgumentException("Not a valid BPS file", _patchFile);
 
         _sourceSize = DecodeNumber();
-        _tragetSize = DecodeNumber();
+        TargetLength = DecodeNumber();
 
-        ulong metadataSize = DecodeNumber();
+        var metadataSize = DecodeNumber();
 
         var metadataBuffer = new byte[metadataSize];
 
@@ -92,16 +108,16 @@ public class Bps : IDisposable
 
         _bps.Seek(-12, SeekOrigin.End);
 
-        var u32buffer = new byte[4];
+        var u32Buffer = new byte[4];
 
-        await _bps.ReadExactlyAsync(u32buffer);
-        _sourceChecksum = BitConverter.ToUInt32(u32buffer);
+        await _bps.ReadExactlyAsync(u32Buffer);
+        SourceChecksum = BitConverter.ToUInt32(u32Buffer);
 
-        await _bps.ReadExactlyAsync(u32buffer);
-        _targetChecksum = BitConverter.ToUInt32(u32buffer);
+        await _bps.ReadExactlyAsync(u32Buffer);
+        TargetChecksum = BitConverter.ToUInt32(u32Buffer);
 
-        await _bps.ReadExactlyAsync(u32buffer);
-        _patchChecksum = BitConverter.ToUInt32(u32buffer);
+        await _bps.ReadExactlyAsync(u32Buffer);
+        _patchChecksum = BitConverter.ToUInt32(u32Buffer);
 
         SeekBegin();
     }
@@ -117,7 +133,6 @@ public class Bps : IDisposable
         SeekBegin();
 
         return Crc32.HashToUInt32(buffer);
-
     }
 
     private ulong DecodeNumber()
@@ -125,7 +140,7 @@ public class Bps : IDisposable
         ulong data = 0, shift = 1;
         while (true)
         {
-            ulong x = ReadByte();
+            var x = ReadByte();
             data += (x & 0x7f) * shift;
             if ((x & 0x80) != 0)
                 break;
@@ -133,15 +148,15 @@ public class Bps : IDisposable
             shift <<= 7;
             data += shift;
         }
-        return data;
 
+        return data;
     }
 
     private long DecodeOffset()
     {
-        ulong data = DecodeNumber();
+        var data = DecodeNumber();
 
-        long offset = (long)(data >> 1);
+        var offset = (long)(data >> 1);
 
         if ((data & 1) != 0)
             offset = -offset;
@@ -161,21 +176,10 @@ public class Bps : IDisposable
         return buffer;
     }
 
-    private void SeekBegin() => _bps.Seek(_actionsStartPosition, SeekOrigin.Begin);
-
-    private readonly string _patchFile = "";
-    private readonly Stream _bps;
-
-    private ulong _sourceSize;
-    private ulong _tragetSize;
-
-    private string _metadata = "";
-
-    private uint _sourceChecksum;
-    private uint _targetChecksum;
-    private uint _patchChecksum;
-
-    private long _actionsStartPosition;
+    private void SeekBegin()
+    {
+        _bps.Seek(_actionsStartPosition, SeekOrigin.Begin);
+    }
 }
 
 public interface IAction
@@ -185,24 +189,23 @@ public interface IAction
 
 public class BpsStream(Stream stream)
 {
-    public Stream stream = stream;
-    public long relativeOffset;
+    public long RelativeOffset;
+    public readonly Stream Stream = stream;
 }
-
 
 public class SourceReadAction(ulong length) : IAction
 {
     public async Task Apply(BpsStream src, BpsStream tgt)
     {
-        var srcPos = src.stream.Position;
-        src.stream.Seek(tgt.stream.Position, SeekOrigin.Begin);
+        var srcPos = src.Stream.Position;
+        src.Stream.Seek(tgt.Stream.Position, SeekOrigin.Begin);
 
-        byte[] data = new byte[length];
-        await src.stream.ReadExactlyAsync(data);
+        var data = new byte[length];
+        await src.Stream.ReadExactlyAsync(data);
 
-        await tgt.stream.WriteAsync(data);
+        await tgt.Stream.WriteAsync(data);
 
-        src.stream.Seek(srcPos, SeekOrigin.Begin);
+        src.Stream.Seek(srcPos, SeekOrigin.Begin);
     }
 }
 
@@ -210,7 +213,7 @@ public class TargetReadAction(byte[] data) : IAction
 {
     public async Task Apply(BpsStream src, BpsStream tgt)
     {
-        await tgt.stream.WriteAsync(data);
+        await tgt.Stream.WriteAsync(data);
     }
 }
 
@@ -218,47 +221,48 @@ public class SourceCopyAction(ulong length, long sourceOffset) : IAction
 {
     public async Task Apply(BpsStream src, BpsStream tgt)
     {
-        src.relativeOffset += sourceOffset;
-        src.stream.Seek(src.relativeOffset, SeekOrigin.Begin);
+        src.RelativeOffset += sourceOffset;
+        src.Stream.Seek(src.RelativeOffset, SeekOrigin.Begin);
 
-        byte[] data = new byte[length];
-        await src.stream.ReadExactlyAsync(data);
+        var data = new byte[length];
+        await src.Stream.ReadExactlyAsync(data);
 
-        await tgt.stream.WriteAsync(data);
+        await tgt.Stream.WriteAsync(data);
 
-        src.relativeOffset += (long)length;
+        src.RelativeOffset += (long)length;
     }
 }
+
 public class TargetCopyAction(ulong length, long targetOffset) : IAction
 {
     public async Task Apply(BpsStream src, BpsStream tgt)
     {
-        tgt.relativeOffset += targetOffset;
+        tgt.RelativeOffset += targetOffset;
 
-        long remaining = (long)length;
+        var remaining = (long)length;
         while (remaining > 0)
         {
-            var tgtPosition = tgt.stream.Position;
-            tgt.stream.Seek(tgt.relativeOffset, SeekOrigin.Begin);
+            var tgtPosition = tgt.Stream.Position;
+            tgt.Stream.Seek(tgt.RelativeOffset, SeekOrigin.Begin);
 
-            var readLength = Math.Min(tgt.stream.Length - tgt.stream.Position, remaining);
-            byte[] data = new byte[readLength];
-            await tgt.stream.ReadExactlyAsync(data);
+            var readLength = Math.Min(tgt.Stream.Length - tgt.Stream.Position, remaining);
+            var data = new byte[readLength];
+            await tgt.Stream.ReadExactlyAsync(data);
 
-            tgt.stream.Seek(tgtPosition, SeekOrigin.Begin);
+            tgt.Stream.Seek(tgtPosition, SeekOrigin.Begin);
 
             // Special handling of case in which patch is reading the last byte of target and writing it
             // to target itself. This means that patch actually wants to append the same byte remaining times
             // to the target. Append repeated bytes all at once to speed up patching.
             if (readLength == 1)
             {
-                await AppendLastByte(data[0], (int)remaining, tgt.stream);
-                tgt.relativeOffset += remaining;
+                await AppendLastByte(data[0], (int)remaining, tgt.Stream);
+                tgt.RelativeOffset += remaining;
                 break;
             }
 
-            await tgt.stream.WriteAsync(data);
-            tgt.relativeOffset += readLength;
+            await tgt.Stream.WriteAsync(data);
+            tgt.RelativeOffset += readLength;
 
             remaining -= readLength;
         }
@@ -267,5 +271,5 @@ public class TargetCopyAction(ulong length, long targetOffset) : IAction
     private static async Task AppendLastByte(byte data, int count, Stream tgt)
     {
         await tgt.WriteAsync(Enumerable.Repeat(data, count).ToArray());
-    } 
+    }
 }

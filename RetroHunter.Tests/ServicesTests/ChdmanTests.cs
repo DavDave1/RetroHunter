@@ -1,5 +1,3 @@
-
-
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RetroHunter.Services;
@@ -10,8 +8,8 @@ namespace RetroHunter.Tests.ChdmanTests;
 public class ChdmanTests(ITestOutputHelper outputHelper)
 {
     private readonly ServiceProvider _serviceProvider = new ServiceCollection()
-           .AddLogging((builder) => builder.AddXUnit(outputHelper))
-           .BuildServiceProvider();
+        .AddLogging(builder => builder.AddXUnit(outputHelper))
+        .BuildServiceProvider();
 
     [Theory]
     [InlineData("../../../TestRoms/ps1/007 Racing (USA).cue")]

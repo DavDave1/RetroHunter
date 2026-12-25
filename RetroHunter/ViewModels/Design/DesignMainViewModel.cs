@@ -1,28 +1,28 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+﻿using System;
+using System.Collections.ObjectModel;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RetroHunter.Models;
-using System;
-using System.Collections.ObjectModel;
+using RetroHunter.Persistence;
+using RetroHunter.Services;
 
 namespace RetroHunter.ViewModels.Design;
 
-public partial class DesignMainViewModel : MainViewModel
+public class DesignMainViewModel : MainViewModel
 {
     public DesignMainViewModel()
     {
         var collection = new ServiceCollection();
         collection.AddLogging(builder => builder.AddConsole());
-        _serviceProvier  = collection.BuildServiceProvider();
+        _serviceProvier = collection.BuildServiceProvider();
 
-        _dbContext = new Persistence.DbContext();
-        _settingsManager = new Services.SettingsManager(null);
-        _raClient = new Services.RaClient(_settingsManager);
+        _dbContext = new DbContext();
+        _settingsManager = new SettingsManager(null);
+        _raClient = new RaClient(_settingsManager);
 
         var companyList = new ObservableCollection<GameSystemCompanyViewModel>();
         foreach (var company in Enum.GetValues<GameSystemCompany>())
-        {
-            companyList.Add(new(this, company, []));
-        }
+            companyList.Add(new GameSystemCompanyViewModel(this, company, []));
         CompanyList = companyList;
     }
 }

@@ -5,9 +5,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using RetroHunter.Models;
+using RomPatcher;
 
 namespace RetroHunter.Services;
-
 
 public class Chdman(ILogger? logger, string exePath) : ICompressService
 {
@@ -24,7 +24,7 @@ public class Chdman(ILogger? logger, string exePath) : ICompressService
             throw new Exception($"chdman exe not found at {exePath}");
 
         var inputFile = rom.RomFiles.FirstOrDefault(rf => Path.GetExtension(rf.FilePath) == ".cue");
-        CompressType compressType = CompressType.CD;
+        var compressType = CompressType.CD;
         var ext = ".cue";
 
         if (inputFile == null)
@@ -36,7 +36,7 @@ public class Chdman(ILogger? logger, string exePath) : ICompressService
 
         if (inputFile == null)
             throw new ArgumentException("Unsupported input");
-        
+
         var inputFileInfo = new FileInfo(inputFile.AbsolutePath());
         var outFilename = inputFileInfo.Name.Replace(ext, ".chd");
         var outAbsPath = inputFileInfo.FullName.Replace(ext, ".chd");
@@ -45,11 +45,11 @@ public class Chdman(ILogger? logger, string exePath) : ICompressService
 
         rom.RomFiles.ForEach(file => File.Delete(Path.Combine(config.OutputRomsDirectory, file.FilePath)));
 
-        rom.AddRomFile(outFilename, await RomPatcher.Patcher.GetSourceCrc32(outAbsPath));
-
+        rom.AddRomFile(outFilename, await Patcher.GetSourceCrc32(outAbsPath));
     }
 
-    public async Task Compress(CompressType compressType, string inputPath, string outputPath, IProgress<CompressProgress>? progress = null)
+    public async Task Compress(CompressType compressType, string inputPath, string outputPath,
+        IProgress<CompressProgress>? progress = null)
     {
         using var chdman = CreateProcess(compressType, inputPath, outputPath);
 
@@ -59,13 +59,8 @@ public class Chdman(ILogger? logger, string exePath) : ICompressService
             if (e.Data != null)
             {
                 if (e.Data.StartsWith("Compressing,"))
-                {
                     _ = float.TryParse(e.Data.AsSpan(13, 4), out comprPerc);
-                }
-                else if (e.Data.StartsWith("Compression complete"))
-                {
-                    comprPerc = 100;
-                }
+                else if (e.Data.StartsWith("Compression complete")) comprPerc = 100;
             }
             else
             {
@@ -74,10 +69,7 @@ public class Chdman(ILogger? logger, string exePath) : ICompressService
 
             logger?.LogInformation("chdman out: {data}", e.Data);
 
-            if (progress != null)
-            {
-                progress.Report(new CompressProgress { Percent = comprPerc });
-            }
+            if (progress != null) progress.Report(new CompressProgress { Percent = comprPerc });
         };
 
         if (!chdman.Start())
@@ -93,8 +85,8 @@ public class Chdman(ILogger? logger, string exePath) : ICompressService
 
     private Process CreateProcess(CompressType compressType, string inputPath, string outputPath)
     {
-        var args = string.Join(" ",
-            [compressType == CompressType.CD ? "createcd" : "createdvd", "-i", $"\"{inputPath}\"", "-o", $"\"{outputPath}\"", "-f"]);
+        var args = string.Join(" ", compressType == CompressType.CD ? "createcd" : "createdvd", "-i",
+            $"\"{inputPath}\"", "-o", $"\"{outputPath}\"", "-f");
 
         logger?.LogInformation("Launching with args: {args}", args);
 
@@ -107,7 +99,7 @@ public class Chdman(ILogger? logger, string exePath) : ICompressService
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                CreateNoWindow = true,
+                CreateNoWindow = true
             },
             EnableRaisingEvents = true
         };

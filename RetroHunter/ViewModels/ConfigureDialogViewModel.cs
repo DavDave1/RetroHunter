@@ -1,161 +1,147 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia.Platform.Storage;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RetroHunter.Models;
 using RetroHunter.Persistence;
 using RetroHunter.Services;
 using RetroHunter.Utils;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 
-namespace RetroHunter.ViewModels
+namespace RetroHunter.ViewModels;
+
+public partial class ConfigureDialogViewModel : ViewModelBase
 {
-    public partial class ConfigureDialogViewModel : ViewModelBase
+    private readonly DbContext _context;
+
+    private readonly RaClient _raClient;
+    private readonly SettingsManager _settingsManager;
+
+    [ObservableProperty] private string _chdmanExePath = string.Empty;
+
+    [ObservableProperty] private string _dolphinToolExePath = string.Empty;
+
+    [ObservableProperty] private string _inputRomsDirectory = string.Empty;
+
+    [ObservableProperty] private string _outputRomsDirectory = string.Empty;
+
+    [ObservableProperty] private string _raApiKey = string.Empty;
+
+    [ObservableProperty] private DirStructureStyle _selectedDirStructureStyle;
+
+    [ObservableProperty] private List<GameType> _selectedGameTypesFilter = [];
+
+    [ObservableProperty] private string _userName = string.Empty;
+
+    public ConfigureDialogViewModel(RaClient raClient, DbContext context, SettingsManager settingsManager)
     {
-        public static List<DirStructureStyle> DirStructureStylesList => [DirStructureStyle.Retroachievements, DirStructureStyle.EmuDeck];
+        _raClient = raClient;
+        _context = context;
+        _settingsManager = settingsManager;
+        UserName = _settingsManager.Settings.RaName;
+        RaApiKey = _settingsManager.Settings.RaApiKey;
+        InputRomsDirectory = _context.UserConfig.InputRomsDirectory;
+        OutputRomsDirectory = _context.UserConfig.OutputRomsDirectory;
+        SelectedDirStructureStyle = _context.UserConfig.DirStructureStyle;
+        SelectedGameTypesFilter = _context.UserConfig.GameTypesFilter;
+        ChdmanExePath = _settingsManager.Settings.ChdmanExePath;
+        DolphinToolExePath = _settingsManager.Settings.DolphinToolExePath;
+    }
 
-        public static List<GameType> GameTypesList => Enum.GetValues<GameType>().Order().ToList();
+    public static List<DirStructureStyle> DirStructureStylesList =>
+        [DirStructureStyle.Retroachievements, DirStructureStyle.EmuDeck];
 
-        [ObservableProperty]
-        private string _userName = string.Empty;
+    public static List<GameType> GameTypesList => Enum.GetValues<GameType>().Order().ToList();
 
-        [ObservableProperty]
-        private string _raApiKey = string.Empty;
+    public bool WasCanceled { get; private set; } = true;
 
-        [ObservableProperty]
-        private string _inputRomsDirectory = string.Empty;
+    [RelayCommand]
+    public void Save()
+    {
+        _settingsManager.Settings.RaName = UserName;
+        _settingsManager.Settings.RaApiKey = RaApiKey;
+        _settingsManager.Settings.ChdmanExePath = ChdmanExePath;
+        _settingsManager.Settings.DolphinToolExePath = DolphinToolExePath;
+        _context.UserConfig.InputRomsDirectory = InputRomsDirectory;
+        _context.UserConfig.OutputRomsDirectory = OutputRomsDirectory;
+        _context.UserConfig.DirStructureStyle = SelectedDirStructureStyle;
+        _context.UserConfig.GameTypesFilter = SelectedGameTypesFilter;
 
-        [ObservableProperty]
-        private string _outputRomsDirectory = string.Empty;
+        WasCanceled = false;
+        App.CurrentWindow().Close();
+    }
 
-        [ObservableProperty]
-        private DirStructureStyle _selectedDirStructureStyle;
+    [RelayCommand]
+    public void Discard()
+    {
+        WasCanceled = true;
+        App.CurrentWindow().Close();
+    }
 
-        [ObservableProperty]
-        private List<GameType> _selectedGameTypesFilter = [];
+    [RelayCommand]
+    private async Task BrowseInputRomsDirectory()
+    {
+        // Browse for the output path
+        var result = await App.CurrentWindow().StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            { AllowMultiple = false, Title = "Pick Rom Input Folder" });
 
-        [ObservableProperty]
-        private string _chdmanExePath = string.Empty;
+        var inputDir = result.FirstOrDefault();
 
-        [ObservableProperty]
-        private string _dolphinToolExePath = string.Empty;
+        if (inputDir != null) InputRomsDirectory = inputDir.Path.AbsolutePath;
+    }
 
-        public bool WasCanceled { get; private set; } = true;
+    [RelayCommand]
+    private async Task BrowseOutputRomsDirectory()
+    {
+        // Browse for the output path
+        var result = await App.CurrentWindow().StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            { AllowMultiple = false, Title = "Pick Rom Output Folder" });
 
-        public ConfigureDialogViewModel(RaClient raClient, DbContext context, SettingsManager settingsManager)
+        var outputDir = result.FirstOrDefault();
+
+        if (outputDir != null) OutputRomsDirectory = outputDir.Path.AbsolutePath;
+    }
+
+    [RelayCommand]
+    private async Task TestLogin()
+    {
+        var loginResult = await _raClient.TestLogin(UserName, RaApiKey);
+
+        if (loginResult)
+            await App.ShowInfo("Login successful", "Login successful");
+        else
+            await App.ShowError("Login failed", "Could not login with provided key, please make sure key is valid");
+    }
+
+    [RelayCommand]
+    private async Task DetectChdman()
+    {
+        var chdmanPath = FileUtils.FindTool("chdman");
+        if (string.IsNullOrEmpty(chdmanPath))
         {
-            _raClient = raClient;
-            _context = context;
-            _settingsManager = settingsManager;
-            UserName = _settingsManager.Settings.RaName;
-            RaApiKey = _settingsManager.Settings.RaApiKey;
-            InputRomsDirectory = _context.UserConfig.InputRomsDirectory;
-            OutputRomsDirectory = _context.UserConfig.OutputRomsDirectory;
-            SelectedDirStructureStyle = _context.UserConfig.DirStructureStyle;
-            SelectedGameTypesFilter = _context.UserConfig.GameTypesFilter;
-            ChdmanExePath = _settingsManager.Settings.ChdmanExePath;
-            DolphinToolExePath  = _settingsManager.Settings.DolphinToolExePath;
+            await App.ShowError("Chdman not found", "Chdman not found in PATH");
         }
-
-        [RelayCommand]
-        public void Save()
+        else
         {
-            _settingsManager.Settings.RaName = UserName;
-            _settingsManager.Settings.RaApiKey = RaApiKey;
-            _settingsManager.Settings.ChdmanExePath = ChdmanExePath;
-            _settingsManager.Settings.DolphinToolExePath = DolphinToolExePath;
-            _context.UserConfig.InputRomsDirectory = InputRomsDirectory;
-            _context.UserConfig.OutputRomsDirectory = OutputRomsDirectory;
-            _context.UserConfig.DirStructureStyle = SelectedDirStructureStyle;
-            _context.UserConfig.GameTypesFilter = SelectedGameTypesFilter;
-
-            WasCanceled = false;
-            App.CurrentWindow().Close();
+            await App.ShowInfo("Chdman detected", $"Chdman found at {chdmanPath}");
+            ChdmanExePath = chdmanPath;
         }
+    }
 
-        [RelayCommand]
-        public void Discard()
+    [RelayCommand]
+    private async Task DetectDolphinTool()
+    {
+        var dolphinToolPath = FileUtils.FindTool("DolphinTool", "dolphin-tool");
+        if (string.IsNullOrEmpty(dolphinToolPath))
         {
-            WasCanceled = true;
-            App.CurrentWindow().Close();
+            await App.ShowError("DolphinTool not found", "DolphinTool not found in PATH");
         }
-
-        [RelayCommand]
-        private async Task BrowseInputRomsDirectory()
+        else
         {
-            // Browse for the output path
-            var result = await App.CurrentWindow().StorageProvider.OpenFolderPickerAsync(new() { AllowMultiple = false, Title = "Pick Rom Input Folder" });
-
-            var inputDir = result.FirstOrDefault();
-
-            if (inputDir != null)
-            {
-                InputRomsDirectory = inputDir.Path.AbsolutePath.ToString();
-            }
+            await App.ShowInfo("DolphinTool detected", $"DolphinTool found at {dolphinToolPath}");
+            DolphinToolExePath = dolphinToolPath;
         }
-
-        [RelayCommand]
-        private async Task BrowseOutputRomsDirectory()
-        {
-            // Browse for the output path
-            var result = await App.CurrentWindow().StorageProvider.OpenFolderPickerAsync(new() { AllowMultiple = false, Title = "Pick Rom Output Folder" });
-
-            var outputDir = result.FirstOrDefault();
-
-            if (outputDir != null)
-            {
-                OutputRomsDirectory = outputDir.Path.AbsolutePath.ToString();
-            }
-        }
-
-        [RelayCommand]
-        private async Task TestLogin()
-        {
-            bool loginResult = await _raClient.TestLogin(UserName, RaApiKey);
-
-            if (loginResult)
-            {
-                await App.ShowInfo("Login successful", "Login successful");
-            }
-            else
-            {
-                await App.ShowError("Login failed", "Could not login with provided key, please make sure key is valid");
-            }
-        }
-
-        [RelayCommand]
-        private async Task DetectChdman()
-        {
-            var chdmanPath = FileUtils.FindTool("chdman");
-            if (string.IsNullOrEmpty(chdmanPath))
-            {
-                await App.ShowError("Chdman not found", "Chdman not found in PATH");
-            }
-            else
-            {
-                await App.ShowInfo("Chdman detected", $"Chdman found at {chdmanPath}");
-                ChdmanExePath = chdmanPath;
-            }
-        }
-
-        [RelayCommand]
-        private async Task DetectDolphinTool()
-        {
-            var dolphinToolPath = FileUtils.FindTool("DolphinTool");
-            if (string.IsNullOrEmpty(dolphinToolPath))
-            {
-                await App.ShowError("DolphinTool not found", "DolphinTool not found in PATH");
-            }
-            else
-            {
-                await App.ShowInfo("DolphinTool detected", $"DolphinTool found at {dolphinToolPath}");
-                DolphinToolExePath = dolphinToolPath;
-            }
-        }
-
-        private readonly RaClient _raClient;
-        private readonly DbContext _context;
-        private readonly SettingsManager _settingsManager;
     }
 }

@@ -1,4 +1,6 @@
-﻿using Avalonia;
+﻿using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
@@ -9,17 +11,14 @@ using RetroHunter.Persistence;
 using RetroHunter.Services;
 using RetroHunter.ViewModels;
 using RetroHunter.Views;
-using System.Linq;
-using System.Threading.Tasks;
 
 namespace RetroHunter;
 
-public partial class App : Application
+public class App : Application
 {
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
-
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -48,20 +47,15 @@ public partial class App : Application
         Task.Run(settingsManager.Load);
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-        {
             desktop.MainWindow = new MainWindow
             {
                 DataContext = vm
             };
-
-        }
         else if (ApplicationLifetime is ISingleViewApplicationLifetime singleViewPlatform)
-        {
             singleViewPlatform.MainView = new MainView
             {
                 DataContext = vm
             };
-        }
 
         base.OnFrameworkInitializationCompleted();
     }
@@ -70,8 +64,8 @@ public partial class App : Application
     {
         var desktop = Current!.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
 
-        return desktop!.Windows.FirstOrDefault(w => w.IsActive) ?? desktop!.Windows.First(w => w != desktop!.MainWindow);
-
+        return desktop!.Windows.FirstOrDefault(w => w.IsActive) ??
+               desktop!.Windows.First(w => w != desktop!.MainWindow);
     }
 
     public static Window MainWindow()
@@ -84,6 +78,7 @@ public partial class App : Application
     {
         await MessageBox.ShowDialog(MainWindow(), description, title, MessageBoxButtons.Ok, MessageBoxIcon.Error);
     }
+
     public static async Task ShowInfo(string title, string description)
     {
         await MessageBox.ShowDialog(MainWindow(), description, title, MessageBoxButtons.Ok, MessageBoxIcon.Information);

@@ -1,57 +1,50 @@
-﻿using RetroHunter.Models;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using RetroHunter.Models;
 
+namespace RetroHunter.Utils.Matchers;
 
-namespace RetroHunter.Utils.Matchers
+public abstract class HeaderSkipByTagMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
+    : Md5Matcher(system, romsDictionary)
 {
-    public abstract class HeaderSkipByTagMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : Md5Matcher(system, romsDictionary)
+    public abstract int SkipSize { get; }
+
+    public abstract List<byte[]> HeaderTags { get; }
+
+    public override (Rom?, List<string>) FindRom(FileInfo file)
     {
-        public abstract int SkipSize { get; }
+        var (fileStream, extension) = Open(file, true);
+        if (fileStream == null) return (null, [file.FullName]);
 
-        public abstract List<byte[]> HeaderTags { get; }
+        var hasHeader = CheckHeader(fileStream);
 
-        public override (Rom?, List<string>) FindRom(FileInfo file)
+        if (hasHeader)
         {
-            var (fileStream, extension) = Open(file, true);
-            if (fileStream == null)
-            {
-                return (null, [file.FullName]);
-            }
-
-            bool hasHeader = CheckHeader(fileStream);
-
-            if (hasHeader)
-            {
-                for (int i = 0; i < SkipSize; i++)
-                {
-                    fileStream.ReadByte();
-                }
-            }
-            else
-            {
-                Close();
-                (fileStream, extension) = Open(file, true);
-            }
-
-            var hash = ComputeHash(fileStream!, extension);
+            for (var i = 0; i < SkipSize; i++) fileStream.ReadByte();
+        }
+        else
+        {
             Close();
-
-            var rom = MatchRomByHash(hash);
-
-            return (rom, [file.FullName]);
+            (fileStream, extension) = Open(file, true);
         }
 
-        private bool CheckHeader(Stream fileStream)
-        {
-            var buffer = new byte[HeaderTags[0].Length];
-            fileStream.ReadExactly(buffer, 0, buffer.Length);
+        var hash = ComputeHash(fileStream!, extension);
+        Close();
 
-            var readHeaderStr = Encoding.Default.GetString(buffer);
+        var rom = MatchRomByHash(hash);
 
-            return HeaderTags.Any(tag => buffer.SequenceEqual(tag));
-        }
+        return (rom, [file.FullName]);
+    }
+
+    private bool CheckHeader(Stream fileStream)
+    {
+        var buffer = new byte[HeaderTags[0].Length];
+        fileStream.ReadExactly(buffer, 0, buffer.Length);
+
+        var readHeaderStr = Encoding.Default.GetString(buffer);
+
+        return HeaderTags.Any(tag => buffer.SequenceEqual(tag));
     }
 }

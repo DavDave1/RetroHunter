@@ -1,12 +1,9 @@
-
-using System.Threading.Tasks;
 using RomPatcher;
 
 namespace RetroHunter.Tests.RomPatcherTests;
 
 public class RomPatcherTest
 {
-
     [Theory]
     [InlineData("../../../TestRoms/patch/test_patch.bps")]
     public async Task ReadBpsPatch(string patch)

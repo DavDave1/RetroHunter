@@ -1,20 +1,17 @@
-﻿
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
-namespace RetroHunter.Models
+namespace RetroHunter.Models;
+
+public class ModelBase
 {
-    public class ModelBase
+    public ModelBase()
     {
-        [JsonIgnore]
-        public ModelBase? Parent { get; set; }
-
-        public ModelBase()
-        {
-        }
-
-        public ModelBase(ModelBase parent)
-        {
-            Parent = parent;
-        }
     }
+
+    public ModelBase(ModelBase parent)
+    {
+        Parent = parent;
+    }
+
+    [JsonIgnore] public ModelBase? Parent { get; set; }
 }

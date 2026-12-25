@@ -1,13 +1,12 @@
-﻿namespace DiskReader
+﻿namespace DiskReader;
+
+public interface IFileSystemProvider : IDisposable
 {
-    public interface IFileSystemProvider : IDisposable
-    {
-        List<string> GetAllTrackFiles();
+    List<string> GetAllTrackFiles();
 
-        byte[]? ReadFile(string fileName);
+    byte[]? ReadFile(string fileName);
 
-        byte[] GetVolumeHeader();
+    byte[] GetVolumeHeader();
 
-        bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1);
-    }
+    bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1);
 }
