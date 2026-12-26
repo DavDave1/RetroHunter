@@ -1,5 +1,5 @@
-﻿using System;
-using System.Diagnostics;
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -9,8 +9,13 @@ using RomPatcher;
 
 namespace RetroHunter.Services;
 
-public class DolphinTool(ILogger<DolphinTool> logger, string exePath) : ICompressService
+public class DolphinTool(
+    ILogger<DolphinTool> logger,
+    string exePath,
+    IProcessRunner? processRunner = null) : ICompressService
 {
+    private readonly IProcessRunner _processRunner = processRunner ?? new SystemProcessRunner();
+
     public async Task CompressRom(UserConfig config, Rom rom, IProgress<CompressProgress>? progress = null)
     {
         if (!Path.Exists(exePath))
@@ -21,56 +26,68 @@ public class DolphinTool(ILogger<DolphinTool> logger, string exePath) : ICompres
         if (inputFile == null)
             throw new ArgumentException($"ROM {rom.RaName} is missing file");
 
+        var inputAbsPath = inputFile.AbsolutePath();
+        var outFilePath = Path.ChangeExtension(inputFile.FilePath, ".rvz");
+        var outAbsPath = Path.ChangeExtension(inputAbsPath, ".rvz");
 
-        var inputFileInfo = new FileInfo(inputFile.AbsolutePath());
-        var outFilename = inputFileInfo.Name.Replace(inputFileInfo.Extension, ".rvz");
-        var outAbsPath = inputFile.AbsolutePath().Replace(inputFileInfo.Extension, ".rvz");
+        await Compress(inputAbsPath, outAbsPath, progress);
 
-        await Compress(inputFile.AbsolutePath(), outAbsPath, progress);
+        if (!File.Exists(outAbsPath))
+            throw new FileNotFoundException(
+                $"Expected compressed output file was not created at {outAbsPath}",
+                outAbsPath);
 
-        rom.RomFiles.ForEach(file => File.Delete(Path.Combine(config.OutputRomsDirectory, file.FilePath)));
+        uint crc32;
+        await using (var outStream = File.OpenRead(outAbsPath))
+        {
+            crc32 = await Patcher.ComputeChecksum(outStream);
+        }
 
-        rom.AddRomFile(outFilename, await Patcher.GetSourceCrc32(outAbsPath));
+        var outFullPath = Path.GetFullPath(outAbsPath);
+        foreach (var file in rom.RomFiles)
+        {
+            var absPath = file.AbsolutePath();
+            if (!string.Equals(Path.GetFullPath(absPath), outFullPath, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(absPath))
+            {
+                File.Delete(absPath);
+            }
+        }
+
+        rom.RomFiles.Clear();
+        rom.AddRomFile(outFilePath, crc32);
     }
 
     public async Task Compress(string inputPath, string outputPath, IProgress<CompressProgress>? progress = null)
     {
         progress?.Report(new CompressProgress { Percent = 0 });
-        using var dolphinTool = CreateProcess(inputPath, outputPath);
 
-        if (!dolphinTool.Start())
-            throw new Exception("Failed to start chdman process");
+        var args = BuildArguments(inputPath, outputPath);
+        logger.LogInformation("Launching {exePath} with args: {args}", exePath, string.Join(" ", args));
 
-        await dolphinTool.WaitForExitAsync();
+        var exitCode = await _processRunner.RunAsync(
+            exePath,
+            args,
+            onStandardOutput: line => logger.LogInformation("DolphinTool out: {data}", line),
+            onStandardError: line => logger.LogWarning("DolphinTool err: {data}", line));
+
+        if (exitCode != 0)
+            throw new Exception($"DolphinTool ended with error {exitCode}");
 
         progress?.Report(new CompressProgress { Percent = 100 });
-
-        if (dolphinTool.ExitCode != 0)
-            throw new Exception($"DolphinTool ended with error {dolphinTool.ExitCode}");
     }
 
-    private Process CreateProcess(string inputPath, string outputPath)
+    private static IReadOnlyList<string> BuildArguments(string inputPath, string outputPath)
     {
-        var args = string.Join(" ", "convert", "-i", $"\"{inputPath}\"", "-o", $"\"{outputPath}\"", "-f", "rvz", "-c",
-            "zstd", "-l", "19", "-b", "131072");
-
-        logger.LogInformation("Launching with args: {args}", args);
-
-        var process = new Process
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = exePath,
-                Arguments = args,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            },
-            EnableRaisingEvents = true
-        };
-
-
-        return process;
+        return
+        [
+            "convert",
+            "-i", inputPath,
+            "-o", outputPath,
+            "-f", "rvz",
+            "-c", "zstd",
+            "-l", "19",
+            "-b", "131072"
+        ];
     }
 }
