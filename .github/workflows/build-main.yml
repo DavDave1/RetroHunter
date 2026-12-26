@@ -18,7 +18,7 @@ jobs:
 
     env:
       Solution_Name: RetroHunter.sln
-      Test_Project_Path: RetroHunter.Tests.cspoj
+      Test_Project_Path: RetroHunter.Tests/RetroHunter.Tests.csproj
 
     steps:
     - name: Checkout
@@ -35,4 +35,15 @@ jobs:
       uses: lukka/get-cmake@latest
 
     - name: Build solution
-      run: dotnet build
+      run: dotnet build ${{ env.Solution_Name }} --configuration ${{ matrix.configuration }}
+
+    - name: Run tests
+      # Exclude currently unguarded tests requiring local TestRoms/ or chdman until #26 adds
+      # Integration traits and explicit skips; keep Category=Integration excluded going forward.
+      run: >-
+        dotnet test --project ${{ env.Test_Project_Path }}
+        --configuration ${{ matrix.configuration }}
+        --no-build
+        --filter-not-class RetroHunter.Tests.RomPatcherTests.RomPatcherTest
+        --filter-not-class RetroHunter.Tests.ChdmanTests.ChdmanTests
+        --filter-not-trait Category=Integration
