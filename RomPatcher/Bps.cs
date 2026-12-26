@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using System.IO.Hashing;
 using System.Text;
 
@@ -8,6 +10,8 @@ namespace RomPatcher;
 /// </summary>
 public class Bps : IDisposable
 {
+    private const int ChecksumBufferSize = 81920;
+
     private readonly Stream _bps;
 
     private readonly string _patchFile;
@@ -106,33 +110,56 @@ public class Bps : IDisposable
 
         _metadata = Encoding.UTF8.GetString(metadataBuffer);
 
+        if (_bps.Length < 12 || _actionsStartPosition > _bps.Length - 12)
+            throw new EndOfStreamException($"BPS file '{_patchFile}' is truncated.");
+
         _bps.Seek(-12, SeekOrigin.End);
 
         var u32Buffer = new byte[4];
 
         await _bps.ReadExactlyAsync(u32Buffer);
-        SourceChecksum = BitConverter.ToUInt32(u32Buffer);
+        SourceChecksum = BinaryPrimitives.ReadUInt32LittleEndian(u32Buffer);
 
         await _bps.ReadExactlyAsync(u32Buffer);
-        TargetChecksum = BitConverter.ToUInt32(u32Buffer);
+        TargetChecksum = BinaryPrimitives.ReadUInt32LittleEndian(u32Buffer);
 
         await _bps.ReadExactlyAsync(u32Buffer);
-        _patchChecksum = BitConverter.ToUInt32(u32Buffer);
+        _patchChecksum = BinaryPrimitives.ReadUInt32LittleEndian(u32Buffer);
 
         SeekBegin();
     }
 
     private uint ComputeChecksum()
     {
+        var remaining = _bps.Length - 4;
+        if (remaining < 0)
+            throw new EndOfStreamException($"BPS file '{_patchFile}' is truncated.");
+
         _bps.Seek(0, SeekOrigin.Begin);
 
-        var buffer = new byte[_bps.Length - 4];
+        var crc32 = new Crc32();
+        var buffer = ArrayPool<byte>.Shared.Rent(ChecksumBufferSize);
+        try
+        {
+            while (remaining > 0)
+            {
+                var toRead = (int)Math.Min(ChecksumBufferSize, remaining);
+                var read = _bps.Read(buffer, 0, toRead);
+                if (read == 0)
+                    throw new EndOfStreamException(
+                        $"Unexpected end of BPS stream while computing checksum for '{_patchFile}'.");
 
-        _bps.ReadExactly(buffer);
+                crc32.Append(buffer.AsSpan(0, read));
+                remaining -= read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            SeekBegin();
+        }
 
-        SeekBegin();
-
-        return Crc32.HashToUInt32(buffer);
+        return crc32.GetCurrentHashAsUInt32();
     }
 
     private ulong DecodeNumber()
@@ -166,7 +193,11 @@ public class Bps : IDisposable
 
     private ulong ReadByte()
     {
-        return (ulong)_bps.ReadByte();
+        var b = _bps.ReadByte();
+        if (b < 0)
+            throw new EndOfStreamException($"Unexpected end of BPS stream while reading '{_patchFile}'.");
+
+        return (ulong)b;
     }
 
     private async Task<byte[]> ReadData(ulong length)
@@ -235,6 +266,8 @@ public class SourceCopyAction(ulong length, long sourceOffset) : IAction
 
 public class TargetCopyAction(ulong length, long targetOffset) : IAction
 {
+    private const int RepeatBufferSize = 8192;
+
     public async Task Apply(BpsStream src, BpsStream tgt)
     {
         tgt.RelativeOffset += targetOffset;
@@ -256,7 +289,7 @@ public class TargetCopyAction(ulong length, long targetOffset) : IAction
             // to the target. Append repeated bytes all at once to speed up patching.
             if (readLength == 1)
             {
-                await AppendLastByte(data[0], (int)remaining, tgt.Stream);
+                await AppendLastByte(data[0], remaining, tgt.Stream);
                 tgt.RelativeOffset += remaining;
                 break;
             }
@@ -268,8 +301,24 @@ public class TargetCopyAction(ulong length, long targetOffset) : IAction
         }
     }
 
-    private static async Task AppendLastByte(byte data, int count, Stream tgt)
+    private static async Task AppendLastByte(byte data, long count, Stream tgt)
     {
-        await tgt.WriteAsync(Enumerable.Repeat(data, count).ToArray());
+        var bufferSize = (int)Math.Min(RepeatBufferSize, count);
+        var buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        try
+        {
+            buffer.AsSpan(0, bufferSize).Fill(data);
+            var remaining = count;
+            while (remaining > 0)
+            {
+                var toWrite = (int)Math.Min(bufferSize, remaining);
+                await tgt.WriteAsync(buffer.AsMemory(0, toWrite));
+                remaining -= toWrite;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 }

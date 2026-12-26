@@ -1,4 +1,4 @@
-﻿using System.IO.Hashing;
+using System.IO.Hashing;
 
 namespace RomPatcher;
 
@@ -18,24 +18,28 @@ public class Patcher(string patchFile, Stream source, string targetRom)
             throw new ArgumentException("Invalid source ROM");
 
         // Prepare target
-        await using var target = File.Open(targetRom, FileMode.Create);
-        target.Seek(0, SeekOrigin.Begin);
-
-        var sourceStream = new BpsStream(source);
-        var targetStream = new BpsStream(target);
-
-        while (bps.HasNext())
+        uint targetChecksum;
+        await using (var target = File.Open(targetRom, FileMode.Create))
         {
-            var action = await bps.Next();
-            await action.Apply(sourceStream, targetStream);
+            target.Seek(0, SeekOrigin.Begin);
+
+            var sourceStream = new BpsStream(source);
+            var targetStream = new BpsStream(target);
+
+            while (bps.HasNext())
+            {
+                var action = await bps.Next();
+                await action.Apply(sourceStream, targetStream);
+            }
+
+            targetChecksum = await ComputeChecksum(target);
         }
 
-        var targetChecksum = await ComputeChecksum(target);
-
         if (targetChecksum == bps.TargetChecksum) return targetChecksum;
-        
+
         File.Delete(targetRom);
-        throw new Exception("Generated wrong invalid patched ROM");
+        throw new PatchException(
+            $"Generated invalid patched ROM '{targetRom}': expected CRC32 {bps.TargetChecksum:X8}, got {targetChecksum:X8}.");
 
     }
 
