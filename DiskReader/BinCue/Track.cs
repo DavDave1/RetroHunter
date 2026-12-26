@@ -20,7 +20,7 @@ public class Track
 
     public int SectorSize { get; set; }
 
-    public int TrackSize { get; set; }
+    public long TrackSize { get; set; }
 
     public uint SessionNr { get; set; }
 
@@ -54,6 +54,6 @@ public class Track
         public uint nr;
         public uint ss;
 
-        public uint SectorsOffset => mm * 60 + ss * 75 + ff;
+        public uint SectorsOffset => (mm * 60 + ss) * 75 + ff;
     }
 }

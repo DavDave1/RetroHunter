@@ -1,4 +1,4 @@
-﻿namespace DiskReader.BinCue;
+namespace DiskReader.BinCue;
 
 public class Cue
 {
@@ -31,10 +31,13 @@ public class Cue
 
         while (true)
         {
-            var line = reader.ReadLine()?.TrimStart();
+            var rawLine = reader.ReadLine();
             lineNr++;
 
-            if (line == null) break;
+            if (rawLine == null) break;
+
+            var line = rawLine.Trim();
+            if (line.Length == 0) continue;
 
             // ignore
             if (line.StartsWith(LINE_START[LineType.Catalog]) || line.StartsWith(LINE_START[LineType.Flags])) continue;
@@ -45,12 +48,13 @@ public class Cue
 
             if (line.StartsWith(LINE_START[LineType.Comment]))
             {
-                var comment = line.Replace(LINE_START[LineType.Comment], "").Trim();
+                var comment = line[LINE_START[LineType.Comment].Length..].Trim();
 
                 if (comment.StartsWith("SESSION"))
                 {
-                    var sessionNrStr = comment.Replace("SESSION", "").Trim();
-                    sessionNr = uint.Parse(sessionNrStr);
+                    var sessionParts = comment.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                    if (sessionParts.Length >= 2)
+                        sessionNr = uint.Parse(sessionParts[1]);
                 }
 
                 continue;
@@ -66,7 +70,7 @@ public class Cue
                 // TOOD: investigate why and possibly find a generic implementation for this.
                 Tracks.Add(new Track
                 {
-                    FilePath = line.Split('\"').Skip(1).First(),
+                    FilePath = ParseFileName(line, lineNr),
                     SessionNr = sessionNr
                 });
 
@@ -74,7 +78,7 @@ public class Cue
             }
             else if (currLineType == LineType.Track)
             {
-                var lineSplit = line.Split(' ').ToList();
+                var lineSplit = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 Tracks.Last().TrackNr = int.Parse(lineSplit[1]);
 
                 if (lineSplit[2] == "AUDIO")
@@ -101,10 +105,10 @@ public class Cue
             }
             else if (currLineType == LineType.Index)
             {
-                var lineSplit = line.Split(' ').ToList();
+                var lineSplit = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 var indexNr = uint.Parse(lineSplit[1]);
 
-                var timeSplit = lineSplit[2].Split(":").ToList();
+                var timeSplit = lineSplit[2].Split(':');
 
                 var index = new Track.TrackIndex
                 {
@@ -118,7 +122,7 @@ public class Cue
             }
         }
 
-        foreach (var track in Tracks) track.TrackSize = (int)GetBinLength(track.FilePath);
+        foreach (var track in Tracks) track.TrackSize = GetBinLength(track.FilePath);
 
         foreach (var track in Tracks)
         {
@@ -194,9 +198,28 @@ public class Cue
         return new FileInfo(GetBinAbsolutePath(fileName)).Length;
     }
 
+    private static string ParseFileName(string line, int lineNr)
+    {
+        var afterTag = line[LINE_START[LineType.File].Length..].TrimStart();
+        if (afterTag.Length == 0)
+            throw new DiskReaderException($"Missing file name at line {lineNr}");
+
+        if (afterTag[0] == '"')
+        {
+            var closingQuote = afterTag.IndexOf('"', 1);
+            if (closingQuote <= 1)
+                throw new DiskReaderException($"Invalid quoted file name at line {lineNr}");
+
+            return afterTag[1..closingQuote];
+        }
+
+        var parts = afterTag.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return parts[0];
+    }
+
     private string GetBinAbsolutePath(string fileName)
     {
-        return $"{_cueFile?.Directory?.FullName}/{fileName}";
+        return Path.Combine(_cueFile.DirectoryName ?? string.Empty, fileName);
     }
 
     private enum LineType
