@@ -1,4 +1,4 @@
-﻿using DiskReader.BinCue;
+using DiskReader.BinCue;
 
 namespace DiskReader.Chd;
 
@@ -13,7 +13,7 @@ public class ChdDataReader : IDiskDatakReader
     private readonly uint _sectorsPerHunk;
     private readonly List<Track> _tracks = [];
 
-    private nuint _chd = nuint.Zero;
+    private readonly SafeChdHandle _chd;
     private int _currentHunk = -1;
     private uint _currentHunkOffset;
     private uint _currentLba;
@@ -26,16 +26,28 @@ public class ChdDataReader : IDiskDatakReader
         _chdFileName = filePath;
         _readMode = readMode;
 
-        var result = LibChdAccess.Open(filePath, ChdConstants.CHD_OPEN_READ, nuint.Zero, ref _chd);
+        var result = LibChdAccess.Open(filePath, ChdConstants.CHD_OPEN_READ, IntPtr.Zero, out _chd);
 
-        if (result != 0) throw new FileLoadException($"Chd reader failed to open file with error {result}", filePath);
+        if (result != 0 || _chd.IsInvalid)
+        {
+            _chd.Dispose();
+            throw new FileLoadException($"Chd reader failed to open file with error {result}", filePath);
+        }
 
-        _hunkSize = LibChdAccess.GetHunkSize(_chd);
-        _sectorsPerHunk = _hunkSize / ChdConstants.CHD_CD_SECTOR_DATA_SIZE;
-        _hunkBuffer = new byte[_hunkSize];
+        try
+        {
+            _hunkSize = LibChdAccess.GetHunkSize(_chd);
+            _sectorsPerHunk = _hunkSize / ChdConstants.CHD_CD_SECTOR_DATA_SIZE;
+            _hunkBuffer = new byte[_hunkSize];
 
-        ParseTrackList();
-        OpenFirstTrack();
+            ParseTrackList();
+            OpenFirstTrack();
+        }
+        catch
+        {
+            _chd.Dispose();
+            throw;
+        }
     }
 
     public bool Seek(uint lba)
@@ -89,11 +101,8 @@ public class ChdDataReader : IDiskDatakReader
 
     public void Dispose()
     {
-        if (_chd != nuint.Zero)
-        {
-            LibChdAccess.Close(_chd);
-            _chd = nuint.Zero;
-        }
+        _chd.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     public bool OpenFirstTrack(uint session = 1)
