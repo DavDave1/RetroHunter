@@ -13,7 +13,8 @@ public class CompressServiceFactory(ILoggerFactory loggerFactory)
 
         return gameSystem.GameSystemType switch
         {
-            GameSystemData.GameSystemType.GameCube
+            GameSystemData.GameSystemType.GameCube or
+                GameSystemData.GameSystemType.Wii
                 => new DolphinTool(loggerFactory.CreateLogger<DolphinTool>(), settings.DolphinToolExePath),
             GameSystemData.GameSystemType.PlayStation or
                 GameSystemData.GameSystemType.PlayStation2 or

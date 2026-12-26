@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using static RetroHunter.Models.GameSystemData;
 
 namespace RetroHunter.Models;
@@ -10,9 +11,17 @@ public class Ra2DatModel : ModelBase
 
     public List<GameSystem> Systems { get; set; } = [];
 
-    public void InitGameSystems()
+    public bool InitGameSystems()
     {
-        foreach (var type in Enum.GetValues<GameSystemType>()) Systems.Add(new GameSystem(type));
+        var added = false;
+        foreach (var type in Enum.GetValues<GameSystemType>())
+            if (Systems.All(s => s.GameSystemType != type))
+            {
+                Systems.Add(new GameSystem(type));
+                added = true;
+            }
+
+        return added;
     }
 
     public void InitParents()

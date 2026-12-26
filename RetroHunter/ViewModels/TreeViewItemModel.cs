@@ -14,7 +14,7 @@ public partial class TreeViewItemModel : ViewModelBase
 
     [ObservableProperty] private string _title = string.Empty;
 
-    protected virtual string IconSrc => "";
+    public virtual string IconSrc => "";
 
     public Bitmap? Icon => HasIcon ? ImageHelper.LoadFromResource(new Uri(IconSrc)) : null;
 

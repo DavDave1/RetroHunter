@@ -47,7 +47,8 @@ public class MatcherFactory
             GameSystemType.Nes => new NesMatcher(system, romsDictionary),
             GameSystemType.SuperNintendo => new SnesMatcher(system, romsDictionary),
             GameSystemType.Nintendo64 => new N64Matcher(system, romsDictionary),
-            GameSystemType.GameCube => new GameCubeMatcher(system, romsDictionary, settings.DolphinToolExePath),
+            GameSystemType.GameCube or
+                GameSystemType.Wii => new GameCubeMatcher(system, romsDictionary, settings.DolphinToolExePath),
             GameSystemType.NintendoDS or
                 GameSystemType.NintendoDSi => new NdsMatcher(system, romsDictionary),
             GameSystemType.PlayStation => new Ps1Matcher(system, romsDictionary),

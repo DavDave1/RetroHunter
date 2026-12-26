@@ -5,6 +5,7 @@ namespace RetroHunter.Models;
 
 public static class GameSystemData
 {
+    // values must match https://github.com/warmenhoven/rcheevos/blob/develop/include/rc_consoles.h
     public enum GameSystemType
     {
         Genesis = 1,
@@ -25,6 +26,7 @@ public static class GameSystemData
         GameCube = 16,
         AtariJaguar = 17,
         NintendoDS = 18,
+        Wii = 19,
         PlayStation2 = 21,
         MagnavoxOdyssey2 = 23,
         PokemonMini = 24,
@@ -72,6 +74,7 @@ public static class GameSystemData
             GameSystemType.SuperNintendo => "SNES/Super Famicom",
             GameSystemType.Nintendo64 => "Nintendo 64",
             GameSystemType.GameCube => "Game Cube",
+            GameSystemType.Wii => "Wii",
             GameSystemType.NintendoDS => "Nintendo DS",
             GameSystemType.NintendoDSi => "Nintendo DSi",
             GameSystemType.PokemonMini => "Pokemon Mini",
@@ -132,6 +135,7 @@ public static class GameSystemData
             GameSystemType.SuperNintendo => "avares://RetroHunter/Assets/GameSystem/Nintendo SNES.png",
             GameSystemType.Nintendo64 => "avares://RetroHunter/Assets/GameSystem/Nintendo 64.png",
             GameSystemType.GameCube => "avares://RetroHunter/Assets/GameSystem/Nintendo Gamecube.png",
+            GameSystemType.Wii => "avares://RetroHunter/Assets/GameSystem/Nintendo Wii.png",
             GameSystemType.NintendoDS => "avares://RetroHunter/Assets/GameSystem/Nintendo DS.png",
             GameSystemType.NintendoDSi => "avares://RetroHunter/Assets/GameSystem/Nintendo DS.png",
             GameSystemType.PokemonMini => "",
@@ -207,6 +211,7 @@ public static class GameSystemData
                 GameSystemType.SuperNintendo or
                 GameSystemType.Nintendo64 or
                 GameSystemType.GameCube or
+                GameSystemType.Wii or
                 GameSystemType.NintendoDS or
                 GameSystemType.NintendoDSi or
                 GameSystemType.PokemonMini or
@@ -265,6 +270,7 @@ public static class GameSystemData
                 GameSystemType.SuperNintendo => "snes",
                 GameSystemType.Nintendo64 => "n64",
                 GameSystemType.GameCube => "gc",
+                GameSystemType.Wii => "wii",
                 GameSystemType.NintendoDS => "nds",
                 GameSystemType.NintendoDSi => "nds",
                 GameSystemType.PokemonMini => "pokemini",
@@ -327,6 +333,7 @@ public static class GameSystemData
             GameSystemType.SuperNintendo => [".sfc", ".smc"],
             GameSystemType.Nintendo64 => [".d64", ".ndd", ".n64", ".v64", ".z64"],
             GameSystemType.GameCube => [".iso", ".gcz", ".rvz"],
+            GameSystemType.Wii => [".iso", ".gcz", ".rvz", ".wbfs"],
             GameSystemType.NintendoDS or
                 GameSystemType.NintendoDSi => [".nds"],
             GameSystemType.PokemonMini => [".min"],
