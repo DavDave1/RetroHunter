@@ -1,8 +1,11 @@
-﻿namespace DiskReader.Chd;
+using System.Runtime.InteropServices;
+
+namespace DiskReader.Chd;
 
 internal static class ChdConstants
 {
     public const int CHD_MD5_BYTES = 16;
+    public const int CHD_SHA1_BYTES = 20;
 
     public const int CHD_OPEN_READ = 1;
     public const int CHD_OPEN_READ_WRITE = 2;
@@ -22,6 +25,9 @@ internal static class ChdConstants
     }
 }
 
+// Fields are populated by native libchdr (chd_get_header).
+#pragma warning disable CS0649
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct ChdHeader
 {
     public uint length; /* length of header data */
@@ -36,9 +42,9 @@ internal unsafe struct ChdHeader
     public ulong mapoffset; /* TOOD V5 */
     public fixed byte md5[ChdConstants.CHD_MD5_BYTES]; /* overall MD5 checksum */
     public fixed byte parentmd5[ChdConstants.CHD_MD5_BYTES]; /* overall MD5 checksum of parent */
-    public fixed byte sha1[ChdConstants.CHD_MD5_BYTES]; /* overall SHA1 checksum */
-    public fixed byte rawsha1[ChdConstants.CHD_MD5_BYTES]; /* SHA1 checksum of raw data */
-    public fixed byte parentsha1[ChdConstants.CHD_MD5_BYTES]; /* overall SHA1 checksum of parent */
+    public fixed byte sha1[ChdConstants.CHD_SHA1_BYTES]; /* overall SHA1 checksum */
+    public fixed byte rawsha1[ChdConstants.CHD_SHA1_BYTES]; /* SHA1 checksum of raw data */
+    public fixed byte parentsha1[ChdConstants.CHD_SHA1_BYTES]; /* overall SHA1 checksum of parent */
     public uint unitbytes; /* TODO V5 */
     public ulong unitcount; /* TODO V5 */
     public uint hunkcount; /* TODO V5 */
@@ -52,3 +58,4 @@ internal unsafe struct ChdHeader
     public uint obsolete_heads; /* obsolete field -- do not use! */
     public uint obsolete_hunksize; /* obsolete field -- do not use! */
 }
+#pragma warning restore CS0649
