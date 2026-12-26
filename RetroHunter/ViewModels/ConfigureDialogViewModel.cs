@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -17,7 +17,7 @@ public partial class ConfigureDialogViewModel : ViewModelBase
     private readonly DbContext _context;
 
     private readonly RaClient _raClient;
-    private readonly SettingsManager _settingsManager;
+    private readonly ISettingsManager _settingsManager;
 
     [ObservableProperty] private string _chdmanExePath = string.Empty;
 
@@ -35,7 +35,7 @@ public partial class ConfigureDialogViewModel : ViewModelBase
 
     [ObservableProperty] private string _userName = string.Empty;
 
-    public ConfigureDialogViewModel(RaClient raClient, DbContext context, SettingsManager settingsManager)
+    public ConfigureDialogViewModel(RaClient raClient, DbContext context, ISettingsManager settingsManager)
     {
         _raClient = raClient;
         _context = context;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
@@ -43,7 +43,7 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private GameSystemViewModel? _selectedSystem;
 
     protected IServiceProvider _serviceProvier = null!;
-    protected SettingsManager _settingsManager = null!;
+    protected ISettingsManager _settingsManager = null!;
 
     [ObservableProperty] private string _statusMessage = string.Empty;
 
@@ -57,7 +57,7 @@ public partial class MainViewModel : ViewModelBase
         _serviceProvier = serviceProvider;
         _dbContext = serviceProvider.GetService<DbContext>()!;
         _raClient = serviceProvider.GetService<RaClient>()!;
-        _settingsManager = serviceProvider.GetService<SettingsManager>()!;
+        _settingsManager = serviceProvider.GetService<ISettingsManager>()!;
 
         var systems = _dbContext.GetSystems().ToList();
         var companyList = new ObservableCollection<GameSystemCompanyViewModel>();

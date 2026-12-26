@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -28,7 +28,7 @@ public class RomSetGeneratorResult
     public int RemovedRoms;
 }
 
-public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, SettingsManager settingsManager)
+public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, ISettingsManager settingsManager)
 {
     public async Task<RomSetGeneratorResult> GenerateSet(IProgress<RomSetGeneratorProgress> progress,
         CancellationToken cancellationToken)
