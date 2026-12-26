@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -7,7 +7,7 @@ using RetroHunter.Services;
 
 namespace RetroHunter.ViewModels;
 
-public partial class NewProjectDialogViewModel(SettingsManager settingsManager) : ViewModelBase
+public partial class NewProjectDialogViewModel(ISettingsManager settingsManager) : ViewModelBase
 {
     private static readonly FilePickerFileType RetroHunterDb = new("RetroHunter DB")
     {

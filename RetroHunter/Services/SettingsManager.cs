@@ -27,18 +27,37 @@ public class RetroHunterSettings
     #endregion
 }
 
-internal interface ISettingsManager
+public interface ISettingsManager
 {
     public RetroHunterSettings Settings { get; set; }
     public Task Load();
     public Task Save();
 }
 
-public class SettingsManager(ILogger<SettingsManager>? logger) : ISettingsManager
+public class SettingsManager : ISettingsManager
 {
-    private static string SettingsFilePath =>
+    private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
+
+    private readonly ILogger<SettingsManager>? _logger;
+    private readonly string _settingsFilePath;
+
+    public static string DefaultSettingsFilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RetroHunter",
             "settings.json");
+
+    public SettingsManager(ILogger<SettingsManager>? logger)
+        : this(logger, DefaultSettingsFilePath)
+    {
+    }
+
+    public SettingsManager(ILogger<SettingsManager>? logger, string settingsFilePath)
+    {
+        if (string.IsNullOrWhiteSpace(settingsFilePath))
+            throw new ArgumentException("Settings file path cannot be null or empty.", nameof(settingsFilePath));
+
+        _logger = logger;
+        _settingsFilePath = settingsFilePath;
+    }
 
     public RetroHunterSettings Settings { get; set; } = new();
 
@@ -46,32 +65,54 @@ public class SettingsManager(ILogger<SettingsManager>? logger) : ISettingsManage
     {
         try
         {
-            if (File.Exists(SettingsFilePath))
+            if (File.Exists(_settingsFilePath))
             {
-                await using var stream = File.OpenRead(SettingsFilePath);
-                Settings = await JsonSerializer.DeserializeAsync<RetroHunterSettings>(stream) ??
-                           new RetroHunterSettings();
+                using var stream = File.OpenRead(_settingsFilePath);
+                Settings = await JsonSerializer.DeserializeAsync<RetroHunterSettings>(stream)
+                               .ConfigureAwait(false) ?? new RetroHunterSettings();
             }
         }
         catch (Exception ex)
         {
-            logger?.LogError($"Failed to read settings: {ex.Message}");
+            _logger?.LogError(ex, "Failed to read settings: {Message}", ex.Message);
+            Settings = new RetroHunterSettings();
         }
     }
 
     public async Task Save()
     {
+        string? tempFilePath = null;
         try
         {
-            var directory = Path.GetDirectoryName(SettingsFilePath);
-            if (!Directory.Exists(directory)) Directory.CreateDirectory(directory!);
+            var directory = Path.GetDirectoryName(_settingsFilePath);
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                Directory.CreateDirectory(directory);
 
-            await using var stream = File.OpenWrite(SettingsFilePath);
-            await JsonSerializer.SerializeAsync(stream, Settings, new JsonSerializerOptions { WriteIndented = true });
+            tempFilePath = $"{_settingsFilePath}.{Guid.NewGuid():N}.tmp";
+            await using (var stream = new FileStream(tempFilePath, FileMode.CreateNew, FileAccess.Write,
+                             FileShare.None, 4096, useAsync: true))
+            {
+                await JsonSerializer.SerializeAsync(stream, Settings, SerializerOptions).ConfigureAwait(false);
+                await stream.FlushAsync().ConfigureAwait(false);
+            }
+
+            File.Move(tempFilePath, _settingsFilePath, overwrite: true);
+            tempFilePath = null;
         }
         catch (Exception ex)
         {
-            logger?.LogError($"Failed to write settings: {ex.Message}");
+            _logger?.LogError(ex, "Failed to write settings: {Message}", ex.Message);
+            if (tempFilePath != null)
+            {
+                try
+                {
+                    File.Delete(tempFilePath);
+                }
+                catch
+                {
+                    // Ignore temp file cleanup failures.
+                }
+            }
         }
     }
 }

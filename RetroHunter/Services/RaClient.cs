@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,7 +10,7 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Services;
 
-public class RaClient(SettingsManager settingsManager)
+public class RaClient(ISettingsManager settingsManager)
 {
     private readonly HttpClient _client = new();
 

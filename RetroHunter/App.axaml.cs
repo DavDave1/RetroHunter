@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -28,7 +28,8 @@ public class App : Application
 
         collection.AddLogging(builder => builder.AddConsole());
 
-        collection.AddSingleton<SettingsManager>();
+        collection.AddSingleton<SettingsManager>(sp => new SettingsManager(sp.GetService<ILogger<SettingsManager>>()));
+        collection.AddSingleton<ISettingsManager>(sp => sp.GetRequiredService<SettingsManager>());
         collection.AddSingleton<DbContext>();
         collection.AddSingleton<RaClient>();
         collection.AddSingleton<CompressServiceFactory>();
@@ -41,10 +42,11 @@ public class App : Application
         collection.AddTransient<RomSetGeneratorDialogViewModel>();
 
         var services = collection.BuildServiceProvider();
-        var vm = services.GetRequiredService<MainViewModel>();
 
-        var settingsManager = services.GetRequiredService<SettingsManager>();
-        Task.Run(settingsManager.Load);
+        var settingsManager = services.GetRequiredService<ISettingsManager>();
+        settingsManager.Load().GetAwaiter().GetResult();
+
+        var vm = services.GetRequiredService<MainViewModel>();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = new MainWindow
