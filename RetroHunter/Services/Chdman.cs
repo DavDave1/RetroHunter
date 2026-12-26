@@ -1,5 +1,6 @@
 using System;
-using System.Diagnostics;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -9,7 +10,7 @@ using RomPatcher;
 
 namespace RetroHunter.Services;
 
-public class Chdman(ILogger? logger, string exePath) : ICompressService
+public class Chdman(ILogger? logger, string exePath, IProcessRunner? processRunner = null) : ICompressService
 {
     public enum CompressType
     {
@@ -17,94 +18,125 @@ public class Chdman(ILogger? logger, string exePath) : ICompressService
         DVD
     }
 
+    private readonly IProcessRunner _processRunner = processRunner ?? new SystemProcessRunner();
 
     public async Task CompressRom(UserConfig config, Rom rom, IProgress<CompressProgress>? progress = null)
     {
         if (!Path.Exists(exePath))
             throw new Exception($"chdman exe not found at {exePath}");
 
-        var inputFile = rom.RomFiles.FirstOrDefault(rf => Path.GetExtension(rf.FilePath) == ".cue");
+        var inputFile = rom.RomFiles.FirstOrDefault(rf =>
+            string.Equals(Path.GetExtension(rf.FilePath), ".cue", StringComparison.OrdinalIgnoreCase));
         var compressType = CompressType.CD;
-        var ext = ".cue";
 
         if (inputFile == null)
         {
-            inputFile = rom.RomFiles.FirstOrDefault(rf => Path.GetExtension(rf.FilePath) == ".iso");
-            ext = ".iso";
+            inputFile = rom.RomFiles.FirstOrDefault(rf =>
+                string.Equals(Path.GetExtension(rf.FilePath), ".iso", StringComparison.OrdinalIgnoreCase));
             compressType = CompressType.DVD;
         }
 
         if (inputFile == null)
             throw new ArgumentException("Unsupported input");
 
-        var inputFileInfo = new FileInfo(inputFile.AbsolutePath());
-        var outFilename = inputFileInfo.Name.Replace(ext, ".chd");
-        var outAbsPath = inputFileInfo.FullName.Replace(ext, ".chd");
+        var inputAbsPath = inputFile.AbsolutePath();
+        var outFilePath = Path.ChangeExtension(inputFile.FilePath, ".chd");
+        var outAbsPath = Path.ChangeExtension(inputAbsPath, ".chd");
 
-        await Compress(compressType, inputFile.AbsolutePath(), outAbsPath, progress);
+        await Compress(compressType, inputAbsPath, outAbsPath, progress);
 
-        rom.RomFiles.ForEach(file => File.Delete(Path.Combine(config.OutputRomsDirectory, file.FilePath)));
+        if (!File.Exists(outAbsPath))
+            throw new FileNotFoundException(
+                $"Expected compressed output file was not created at {outAbsPath}",
+                outAbsPath);
 
-        rom.AddRomFile(outFilename, await Patcher.GetSourceCrc32(outAbsPath));
+        uint crc32;
+        await using (var outStream = File.OpenRead(outAbsPath))
+        {
+            crc32 = await Patcher.ComputeChecksum(outStream);
+        }
+
+        var outFullPath = Path.GetFullPath(outAbsPath);
+        foreach (var file in rom.RomFiles)
+        {
+            var absPath = file.AbsolutePath();
+            if (!string.Equals(Path.GetFullPath(absPath), outFullPath, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(absPath))
+            {
+                File.Delete(absPath);
+            }
+        }
+
+        rom.RomFiles.Clear();
+        rom.AddRomFile(outFilePath, crc32);
     }
 
     public async Task Compress(CompressType compressType, string inputPath, string outputPath,
         IProgress<CompressProgress>? progress = null)
     {
-        using var chdman = CreateProcess(compressType, inputPath, outputPath);
+        var args = BuildArguments(compressType, inputPath, outputPath);
+        logger?.LogInformation("Launching {exePath} with args: {args}", exePath, string.Join(" ", args));
 
-        chdman.ErrorDataReceived += (sender, e) =>
-        {
-            float comprPerc = 0;
-            if (e.Data != null)
+        var exitCode = await _processRunner.RunAsync(
+            exePath,
+            args,
+            onStandardOutput: line => logger?.LogInformation("chdman out: {data}", line),
+            onStandardError: line =>
             {
-                if (e.Data.StartsWith("Compressing,"))
-                    _ = float.TryParse(e.Data.AsSpan(13, 4), out comprPerc);
-                else if (e.Data.StartsWith("Compression complete")) comprPerc = 100;
-            }
-            else
-            {
-                comprPerc = 100;
-            }
+                logger?.LogInformation("chdman out: {data}", line);
 
-            logger?.LogInformation("chdman out: {data}", e.Data);
+                if (progress != null && TryParseProgress(line, out var percent))
+                    progress.Report(new CompressProgress { Percent = percent });
+            });
 
-            if (progress != null) progress.Report(new CompressProgress { Percent = comprPerc });
-        };
-
-        if (!chdman.Start())
-            throw new Exception("Failed to start chdman process");
-
-        chdman.BeginErrorReadLine();
-
-        await chdman.WaitForExitAsync();
-
-        if (chdman.ExitCode != 0)
-            throw new Exception($"Chdman ended with error {chdman.ExitCode}");
+        if (exitCode != 0)
+            throw new Exception($"Chdman ended with error {exitCode}");
     }
 
-    private Process CreateProcess(CompressType compressType, string inputPath, string outputPath)
+    public static bool TryParseProgress(string? line, out float percent)
     {
-        var args = string.Join(" ", compressType == CompressType.CD ? "createcd" : "createdvd", "-i",
-            $"\"{inputPath}\"", "-o", $"\"{outputPath}\"", "-f");
+        percent = 0;
+        if (string.IsNullOrEmpty(line))
+            return false;
 
-        logger?.LogInformation("Launching with args: {args}", args);
-
-        var chdman = new Process
+        const string compressingPrefix = "Compressing,";
+        if (line.StartsWith(compressingPrefix, StringComparison.Ordinal))
         {
-            StartInfo = new ProcessStartInfo
+            var span = line.AsSpan(compressingPrefix.Length).TrimStart();
+            var percentIndex = span.IndexOf('%');
+            var numberSpan = percentIndex >= 0
+                ? span[..percentIndex].Trim()
+                : span.IndexOf(' ') is var spaceIndex && spaceIndex >= 0
+                    ? span[..spaceIndex]
+                    : span;
+
+            if (float.TryParse(numberSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                && float.IsFinite(parsed))
             {
-                FileName = exePath,
-                Arguments = args,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            },
-            EnableRaisingEvents = true
-        };
+                percent = parsed;
+                return true;
+            }
 
+            return false;
+        }
 
-        return chdman;
+        if (line.StartsWith("Compression complete", StringComparison.Ordinal))
+        {
+            percent = 100;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IReadOnlyList<string> BuildArguments(CompressType compressType, string inputPath, string outputPath)
+    {
+        return
+        [
+            compressType == CompressType.CD ? "createcd" : "createdvd",
+            "-i", inputPath,
+            "-o", outputPath,
+            "-f"
+        ];
     }
 }
