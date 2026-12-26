@@ -49,10 +49,10 @@ public class Patcher(string patchFile, Stream source, string targetRom)
     {
         stream.Seek(0, SeekOrigin.Begin);
 
-        var buffer = new byte[stream.Length];
-        await stream.ReadExactlyAsync(buffer);
+        var crc32 = new Crc32();
+        await crc32.AppendAsync(stream);
         stream.Seek(0, SeekOrigin.Begin);
 
-        return Crc32.HashToUInt32(buffer);
+        return crc32.GetCurrentHashAsUInt32();
     }
 }

@@ -6,6 +6,7 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
 {
     private readonly IDiskDatakReader _reader;
     private PrimaryVolume _primaryVolumeInfo;
+    private bool _pvdValid;
 
     public RawIsoFileSystemProvider(string filePath, DiskImage.ReadMode readMode)
     {
@@ -54,6 +55,7 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
 
     public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
     {
+        _pvdValid = false;
         _reader.OpenFirstTrack(session);
 
         var currTrack = 0;
@@ -73,22 +75,37 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
 
     private DirectoryRecord? GetDirectory(string filename)
     {
-        _reader.OpenFirstTrack();
+        if (!_pvdValid)
+        {
+            _reader.OpenFirstTrack();
+            ReadPrimaryVolumeInfo();
+        }
 
-        do
+        var pathParts = filename.Split('/');
+
+        var currentDir = FindInCurrentVolume(pathParts);
+        if (currentDir != null) return currentDir;
+
+        while (_reader.OpenNextTrack())
         {
             ReadPrimaryVolumeInfo();
 
-            var currentDir = _primaryVolumeInfo.RootDirectory;
-
-            foreach (var dir in filename.Split("/"))
-                if (currentDir != null)
-                    currentDir = GetChild(currentDir, dir);
-
+            currentDir = FindInCurrentVolume(pathParts);
             if (currentDir != null) return currentDir;
-        } while (_reader.OpenNextTrack());
+        }
 
         return null;
+    }
+
+    private DirectoryRecord? FindInCurrentVolume(string[] pathParts)
+    {
+        var currentDir = _primaryVolumeInfo.RootDirectory;
+
+        foreach (var dir in pathParts)
+            if (currentDir != null)
+                currentDir = GetChild(currentDir, dir);
+
+        return currentDir;
     }
 
     public List<DirectoryRecord> GetChildren(DirectoryRecord parent)
@@ -103,7 +120,7 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
         List<DirectoryRecord> children = [];
         while (dataOffset < data.Length)
         {
-            var record = new DirectoryRecord(data[dataOffset..]);
+            var record = new DirectoryRecord(data.AsSpan(dataOffset));
 
             if (record.RecordLength == 0) break;
 
@@ -126,7 +143,7 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
         var dataOffset = 0;
         while (dataOffset < data.Length)
         {
-            var record = new DirectoryRecord(data[dataOffset..]);
+            var record = new DirectoryRecord(data.AsSpan(dataOffset));
 
             if (record.FileName == childName) return record;
 
@@ -148,8 +165,11 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
         _reader.Read(volumeInfoData);
 
         if (volumeInfoData[0] == Constants.PRIMARY_VOLUME_ID &&
-            volumeInfoData[1..6].SequenceEqual(Constants.STANDARD_ID))
+            volumeInfoData.AsSpan(1, 5).SequenceEqual(Constants.STANDARD_ID))
+        {
             _primaryVolumeInfo = new PrimaryVolume(volumeInfoData);
+            _pvdValid = true;
+        }
         else
             throw new UnsupportedFormatException("No primary volume info found");
     }

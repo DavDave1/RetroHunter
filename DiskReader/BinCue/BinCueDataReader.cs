@@ -72,7 +72,7 @@ internal class BinCueDataReader : IDiskDatakReader, IDisposable
                 _positionInSector = 0;
             }
 
-            if (!Seek(nextLba)) return false;
+            if (readLen < buffer.Length && !Seek(nextLba)) return false;
         }
 
         return true;

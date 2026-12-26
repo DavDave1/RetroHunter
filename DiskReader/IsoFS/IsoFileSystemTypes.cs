@@ -8,18 +8,18 @@ public static class Constants
     public const int PRIMARY_VOLUME_ID = 0x01;
     public static readonly byte[] STANDARD_ID = [0x43, 0x44, 0x30, 0x30, 0x31]; // CD001 
 
-    public static int Int32LsbMsbToInt(byte[] buffer)
+    public static int Int32LsbMsbToInt(ReadOnlySpan<byte> buffer)
     {
         return BitConverter.IsLittleEndian
-            ? BitConverter.ToInt32(buffer[..4], 0)
-            : BitConverter.ToInt32(buffer[4..8], 0);
+            ? BitConverter.ToInt32(buffer[..4])
+            : BitConverter.ToInt32(buffer[4..8]);
     }
 
-    public static int Int16LsbMsbToInt(byte[] buffer)
+    public static int Int16LsbMsbToInt(ReadOnlySpan<byte> buffer)
     {
         return BitConverter.IsLittleEndian
-            ? BitConverter.ToInt16(buffer[..2], 0)
-            : BitConverter.ToInt16(buffer[2..4], 0);
+            ? BitConverter.ToInt16(buffer[..2])
+            : BitConverter.ToInt16(buffer[2..4]);
     }
 }
 
@@ -45,7 +45,7 @@ public class PrimaryVolume : VolumeDescriptor
     public int VolumeSetSize;
     public int VolumeSpaceSize;
 
-    public PrimaryVolume(byte[] buffer)
+    public PrimaryVolume(ReadOnlySpan<byte> buffer)
     {
         Type = buffer[0];
         Identifier = Encoding.UTF8.GetString(buffer[1..6]);
@@ -58,11 +58,11 @@ public class PrimaryVolume : VolumeDescriptor
         LogicalBlockSize = Constants.Int16LsbMsbToInt(buffer[128..132]);
         PathTableSize = Constants.Int32LsbMsbToInt(buffer[132..140]);
         PathTableLocation = BitConverter.IsLittleEndian
-            ? BitConverter.ToInt32(buffer[140..144], 0)
-            : BitConverter.ToInt32(buffer[144..148], 0);
+            ? BitConverter.ToInt32(buffer[140..144])
+            : BitConverter.ToInt32(buffer[144..148]);
         OptPathTableLocation = BitConverter.IsLittleEndian
-            ? BitConverter.ToInt32(buffer[148..152], 0)
-            : BitConverter.ToInt32(buffer[152..156], 0);
+            ? BitConverter.ToInt32(buffer[148..152])
+            : BitConverter.ToInt32(buffer[152..156]);
         RootDirectory = new DirectoryRecord(buffer[156..190]);
     }
 }
@@ -79,7 +79,7 @@ public class DirectoryRecord
     public byte RecordLength;
     public int VolumeSequenceNumber;
 
-    public DirectoryRecord(byte[] buffer)
+    public DirectoryRecord(ReadOnlySpan<byte> buffer)
     {
         RecordLength = buffer[0];
         ExtendedAttributeRecordLength = buffer[1];

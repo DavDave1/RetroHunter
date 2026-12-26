@@ -71,13 +71,12 @@ public class ChdDataReader : IDiskDatakReader
             var sizeToRead = Math.Min(2048, buffer.Length - readLen);
 
             var hunkStart = (int)_currentHunkOffset + _tracks[_trackIndex].SectorHeaderSize;
-            var hunkEnd = hunkStart + sizeToRead;
 
-            _hunkBuffer[hunkStart..hunkEnd].CopyTo(buffer, readLen);
+            _hunkBuffer.AsSpan(hunkStart, sizeToRead).CopyTo(buffer.AsSpan(readLen));
 
             readLen += sizeToRead;
             nextLba++;
-            if (!Seek(nextLba)) return false;
+            if (readLen < buffer.Length && !Seek(nextLba)) return false;
         }
 
         return true;
