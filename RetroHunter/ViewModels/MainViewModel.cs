@@ -100,6 +100,7 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     public async Task Configure()
     {
+        var previousDirStyle = _dbContext.UserConfig.DirStructureStyle;
         var dialog = new ConfigureDialog();
 
         var vm = new ConfigureDialogViewModel(_raClient, _dbContext, _settingsManager);
@@ -110,6 +111,17 @@ public partial class MainViewModel : ViewModelBase
         if (!vm.WasCanceled)
         {
             await _settingsManager.Save();
+
+            if (previousDirStyle != _dbContext.UserConfig.DirStructureStyle)
+                try
+                {
+                    _dbContext.MigrateDirStructure(previousDirStyle, _dbContext.UserConfig.DirStructureStyle);
+                }
+                catch (Exception e)
+                {
+                    _dbContext.UserConfig.DirStructureStyle = previousDirStyle;
+                    await App.ShowError("Failed to migrate ROM directories", e.Message);
+                }
 
             _dbContext.ValidateRoms();
             await _dbContext.SaveChangesAsync();
