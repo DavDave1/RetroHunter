@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
@@ -8,42 +8,64 @@
         <IsWindows Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' == 'true'">true</IsWindows>
         <IsOSX Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX)))' == 'true'">true</IsOSX>
         <IsLinux Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux)))' == 'true'">true</IsLinux>
+        <LibchdrBuildDir>$(MSBuildThisFileDirectory)libchdr/build/</LibchdrBuildDir>
+        <LibchdrStampFile>$(LibchdrBuildDir).libchdr.stamp</LibchdrStampFile>
+        <LibchdrNativePattern Condition="'$(IsLinux)'=='true'">libchdr.so*</LibchdrNativePattern>
+        <LibchdrNativePattern Condition="'$(IsOSX)'=='true'">libchdr*.dylib</LibchdrNativePattern>
+        <LibchdrNativePattern Condition="'$(IsWindows)'=='true'">chdr.dll</LibchdrNativePattern>
+        <LibchdrPrimaryOutput Condition="'$(IsLinux)'=='true'">$(LibchdrBuildDir)libchdr.so</LibchdrPrimaryOutput>
+        <LibchdrPrimaryOutput Condition="'$(IsOSX)'=='true'">$(LibchdrBuildDir)libchdr.dylib</LibchdrPrimaryOutput>
+        <LibchdrPrimaryOutput Condition="'$(IsWindows)'=='true'">$(LibchdrBuildDir)chdr.dll</LibchdrPrimaryOutput>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="DiscUtils.Iso9660" Version="0.16.13"/>
         <PackageReference Include="DiscUtils.Streams" Version="0.16.13"/>
     </ItemGroup>
-    <Target Condition="'$(IsLinux)'=='true'" Name="BuildLibchdrLinux" BeforeTargets="PreBuildEvent">
-        <Exec Command="./build_libchdr.sh"/>
+    <ItemGroup>
+        <LibchdrBuildInputs Include="$(MSBuildThisFileDirectory)libchdr/CMakeLists.txt" Condition="Exists('$(MSBuildThisFileDirectory)libchdr/CMakeLists.txt')"/>
+        <LibchdrBuildInputs Include="$(MSBuildThisFileDirectory)libchdr/src/**/*"/>
+        <LibchdrBuildInputs Include="$(MSBuildThisFileDirectory)libchdr/include/**/*"/>
+        <LibchdrBuildInputs Include="$(MSBuildThisFileDirectory)build_libchdr.sh" Condition="'$(IsLinux)'=='true' Or '$(IsOSX)'=='true'"/>
+        <LibchdrBuildInputs Include="$(MSBuildThisFileDirectory)build_libchdr.ps1" Condition="'$(IsWindows)'=='true'"/>
+    </ItemGroup>
+    <Target Name="BuildLibchdrLinux"
+            Condition="'$(IsLinux)'=='true'"
+            BeforeTargets="PreBuildEvent"
+            Inputs="@(LibchdrBuildInputs)"
+            Outputs="$(LibchdrPrimaryOutput);$(LibchdrStampFile)">
+        <Exec Command="bash &quot;$(MSBuildThisFileDirectory)build_libchdr.sh&quot;"/>
+        <Touch Files="$(LibchdrStampFile)" AlwaysCreate="true"/>
     </Target>
-    <Target Condition="'$(IsWindows)'=='true'" Name="BuildLibchdrWin" BeforeTargets="PreBuildEvent">
-        <Exec Command="powershell -ExecutionPolicy Bypass -File build_libchdr.ps1"/>
+    <Target Name="BuildLibchdrOSX"
+            Condition="'$(IsOSX)'=='true'"
+            BeforeTargets="PreBuildEvent"
+            Inputs="@(LibchdrBuildInputs)"
+            Outputs="$(LibchdrPrimaryOutput);$(LibchdrStampFile)">
+        <Exec Command="bash &quot;$(MSBuildThisFileDirectory)build_libchdr.sh&quot;"/>
+        <Touch Files="$(LibchdrStampFile)" AlwaysCreate="true"/>
+    </Target>
+    <Target Name="BuildLibchdrWin"
+            Condition="'$(IsWindows)'=='true'"
+            BeforeTargets="PreBuildEvent"
+            Inputs="@(LibchdrBuildInputs)"
+            Outputs="$(LibchdrPrimaryOutput);$(LibchdrStampFile)">
+        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)build_libchdr.ps1&quot;"/>
+        <Touch Files="$(LibchdrStampFile)" AlwaysCreate="true"/>
+    </Target>
+    <Target Name="IncludeLibchdrNativeAssets"
+            Condition="'$(LibchdrNativePattern)'!=''"
+            AfterTargets="BuildLibchdrLinux;BuildLibchdrOSX;BuildLibchdrWin"
+            BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;GetCopyToPublishDirectoryItems;ComputeFilesToPublish">
+        <ItemGroup>
+            <LibchdrNativeFiles Include="$(LibchdrBuildDir)$(LibchdrNativePattern)"/>
+            <ContentWithTargetPath Include="@(LibchdrNativeFiles)">
+                <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+                <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+                <TargetPath>%(Filename)%(Extension)</TargetPath>
+            </ContentWithTargetPath>
+        </ItemGroup>
     </Target>
     <Target Name="LibchdrClean" BeforeTargets="CoreClean">
-        <RemoveDir Directories="./libchdr/build/"/>
+        <RemoveDir Directories="$(LibchdrBuildDir)"/>
     </Target>
-    <ItemGroup Condition="'$(IsLinux)'=='true'">
-        <ContentWithTargetPath Include="./libchdr/build/libchdr.so">
-            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <TargetPath>libchdr.so</TargetPath>
-        </ContentWithTargetPath>
-        <ContentWithTargetPath Include="./libchdr/build/libchdr.so.0">
-            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <TargetPath>libchdr.so.0</TargetPath>
-        </ContentWithTargetPath>
-        <ContentWithTargetPath Include="./libchdr/build/libchdr.so.0.2">
-            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <TargetPath>libchdr.so.0.2</TargetPath>
-        </ContentWithTargetPath>
-    </ItemGroup>
-    <ItemGroup Condition="'$(IsWindows)'=='true'">
-        <ContentWithTargetPath Include="./libchdr/build/chdr.dll">
-            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <TargetPath>chdr.dll</TargetPath>
-        </ContentWithTargetPath>
-    </ItemGroup>
 </Project>
