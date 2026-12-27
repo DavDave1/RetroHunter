@@ -43,23 +43,58 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
         return result;
     }
 
+    public Task GenerateFromPatchAsync(RomFile srcRomFile, Rom targetRom, string patchFile)
+    {
+        return GenerateFromPatch(srcRomFile, targetRom, patchFile);
+    }
+
     public static async Task GenerateFromPatch(RomFile srcRomFile, Rom targetRom, string patchFile)
     {
         using var romFileStream = srcRomFile.GetRomFileStream();
         romFileStream.Open(RomFileStream.OpenMode.ExtractToTempFile);
 
+        using var srcStream = romFileStream.GetStream();
+
+        var targetRomName = targetRom.RaName;
+        var tempRomFile = new RomFile { FilePath = targetRomName.TrimStart('/') };
+        tempRomFile.SetParent(targetRom);
+        var targetRomPath = tempRomFile.AbsolutePath();
+
+        var targetDir = Path.GetDirectoryName(targetRomPath);
+        if (!string.IsNullOrEmpty(targetDir)) Directory.CreateDirectory(targetDir);
+
+        uint crc32;
+        try
         {
-            using var srcStream = romFileStream.GetStream();
-
-            var targetRomName = $"{targetRom.RaName}";
-
-            var targetRomFile = targetRom.AddRomFile(targetRomName, 0);
-            var targetRomPath = targetRomFile.AbsolutePath();
-
             var patcher = new Patcher(patchFile, srcStream, targetRomPath);
-            targetRomFile.Crc32 = await patcher.ApplyPatch();
+            crc32 = await patcher.ApplyPatch();
+        }
+        catch
+        {
+            if (File.Exists(targetRomPath)) File.Delete(targetRomPath);
+            throw;
+        }
 
-            if (srcRomFile.IsCompressed()) targetRomFile.Compress();
+        if (srcRomFile.IsCompressed())
+        {
+            tempRomFile.Crc32 = crc32;
+            try
+            {
+                tempRomFile.Compress();
+            }
+            catch
+            {
+                if (File.Exists(targetRomPath)) File.Delete(targetRomPath);
+                var compressedPath = Path.ChangeExtension(targetRomPath, ".zip");
+                if (File.Exists(compressedPath)) File.Delete(compressedPath);
+                throw;
+            }
+
+            targetRom.AddRomFile(tempRomFile.FilePath, crc32);
+        }
+        else
+        {
+            targetRom.AddRomFile(targetRomName, crc32);
         }
     }
 
@@ -92,7 +127,7 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
         // Iterate output dir subdirs and move all unexpected subdirs to input
         foreach (var outSubDir in outDirInfo.GetDirectories())
             if (!expectedDirs.Contains(outSubDir.Name))
-                outSubDir.MoveTo(FileUtils.UniquePath($"{inDirInfo.FullName}/{outSubDir.Name}"));
+                outSubDir.MoveTo(FileUtils.UniquePath(Path.Combine(inDirInfo.FullName, outSubDir.Name)));
 
         var filesInDb = context
             .GetSystems()
@@ -107,15 +142,12 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
         foreach (var file in outDirInfo.GetAllFilesRecursive().Select(f => new FileInfo(f)))
             if (!filesInDb.Contains(file.FullName))
             {
-                var parentDir = new DirectoryInfo($"{inDirInfo.FullName}{file.Directory?.Name ?? ""}");
+                var parentDir = new DirectoryInfo(Path.Combine(inDirInfo.FullName, file.Directory?.Name ?? ""));
                 parentDir.Create();
 
-                var destPath = $"{parentDir.FullName}/{file.Name}";
-                if (!Path.Exists(destPath))
-                {
-                    file.MoveTo($"{parentDir.FullName}/{file.Name}");
-                    ++removedRoms;
-                }
+                var destPath = FileUtils.UniquePath(Path.Combine(parentDir.FullName, file.Name));
+                file.MoveTo(destPath);
+                ++removedRoms;
             }
 
         // Iterate all expected dirs and create missing ones
@@ -134,12 +166,16 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
         var outDirInfo = new DirectoryInfo(context.UserConfig.OutputRomsDirectory);
         var dirStyle = context.UserConfig.DirStructureStyle;
 
-        var totalProgressStep = 100.0 / context.GetSystems().Count();
+        var totalSystems = context.GetSystems().Count();
+        var systemsToProcess = context.GetCheckedSystems().Where(s => s.GetGamesMatchingFilter().Any()).ToList();
+        var totalProgressStep = totalSystems == 0 || systemsToProcess.Count == 0
+            ? 0.0
+            : 100.0 / systemsToProcess.Count;
 
         var inFiles = inDirInfo.GetAllFilesRecursive().ToHashSet();
 
         var addedRoms = 0;
-        foreach (var system in context.GetCheckedSystems().Where(s => s.GetGamesMatchingFilter().Any()))
+        foreach (var system in systemsToProcess)
         {
             var gameSystemDir = system.GetDirName(dirStyle);
 
@@ -147,7 +183,7 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
 
             HashSet<string> movedFiles = [];
 
-            var systemProgressStep = 100.0 / inFiles.Count;
+            var systemProgressStep = inFiles.Count == 0 ? 0.0 : 100.0 / inFiles.Count;
 
             progressInfo.currentSystem = $"Processing {system.Name}";
             progressInfo.systemProgress = 0;
@@ -183,16 +219,21 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
 
                         foreach (var romFile in romFiles.Select(f => new FileInfo(f)))
                         {
-                            var outRelPath = $"{romSubdir}/{romFile.Name}";
-                            var outAbsPath = $"{outDirInfo.FullName}{gameSystemDir}/{outRelPath}";
+                            var originalPath = romFile.FullName;
+                            var outRelPath = string.IsNullOrEmpty(romSubdir)
+                                ? romFile.Name
+                                : Path.Combine(romSubdir, romFile.Name);
+                            var outAbsPath = Path.Combine(outDirInfo.FullName, gameSystemDir, outRelPath);
+
+                            var crc32 = await ComputeCrc32(originalPath);
 
                             var outFileInfo = new FileInfo(outAbsPath);
-
                             outFileInfo.Directory?.Create();
 
                             romFile.MoveTo(outAbsPath, true);
+                            movedFiles.Add(originalPath);
                             movedFiles.Add(file);
-                            rom.AddRomFile(outRelPath, await ComputeCrc32(outAbsPath));
+                            rom.AddRomFile(outRelPath, crc32);
                         }
 
                         addedRoms++;
@@ -225,10 +266,13 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
 
     private static async Task<uint> ComputeCrc32(string romPath)
     {
-        if (Path.GetExtension(romPath) == ".zip")
+        if (string.Equals(Path.GetExtension(romPath), ".zip", StringComparison.OrdinalIgnoreCase))
         {
             using var archive = ZipFile.OpenRead(romPath);
-            return archive.Entries.First().Crc32;
+            if (archive.Entries.Count == 0)
+                throw new InvalidDataException($"Zip archive '{romPath}' contains no entries.");
+
+            return archive.Entries[0].Crc32;
         }
 
         using var file = File.OpenRead(romPath);
