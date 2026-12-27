@@ -1,14 +1,15 @@
-﻿using DiskReader;
+using DiskReader;
 
 namespace RetroHunter.Tests.DiskReaderTests;
 
+[Trait("Category", "Integration")]
 public class DiskReaderTests
 {
     [Theory]
     [InlineData("../../../TestRoms/ps1/007 Racing (USA).cue")]
     public void ReadCueImage(string filePath)
     {
-        if (!Path.Exists(filePath)) return;
+        if (!Path.Exists(filePath)) Assert.Skip($"Test ROM not found: {filePath}");
 
         using DiskImage disk = new(filePath);
 
@@ -20,7 +21,7 @@ public class DiskReaderTests
     [InlineData("../../../TestRoms/psp.iso")]
     public void ReadIsoImage(string filePath)
     {
-        if (!Path.Exists(filePath)) return;
+        if (!Path.Exists(filePath)) Assert.Skip($"Test ROM not found: {filePath}");
 
         var exception = Record.Exception(() => new DiskImage(filePath));
         Assert.Null(exception);
@@ -30,7 +31,7 @@ public class DiskReaderTests
     [InlineData("../../../TestRoms/ps1/007 Racing (USA).chd")]
     public void ReadChdImage(string filePath)
     {
-        if (!Path.Exists(filePath)) return;
+        if (!Path.Exists(filePath)) Assert.Skip($"Test ROM not found: {filePath}");
 
         var exception = Record.Exception(() => new DiskImage(filePath));
         Assert.Null(exception);
