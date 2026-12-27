@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
@@ -8,39 +9,47 @@ namespace RetroHunter.Utils.Matchers;
 public class ArduboyMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
     : Md5Matcher(system, romsDictionary)
 {
-    private long _romSize;
-
     protected override bool CacheHash => false;
-
-    public override (Rom?, List<string>) FindRom(FileInfo file)
-    {
-        _romSize = GetFileSize(file);
-        return base.FindRom(file);
-    }
 
     protected override string ComputeHash(Stream fileStream, string extension)
     {
-        var romData = new byte[_romSize];
+        const int bufferSize = 64 * 1024;
+        var readBuffer = new byte[bufferSize];
+        var writeBuffer = new byte[bufferSize];
+        var prevWasCr = false;
 
-        fileStream.ReadExactly(romData, 0, romData.Length);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
 
-        List<byte> normalizedData = [];
-        for (var i = 0; i < romData.Length; i++)
-            // replace \r\n with \n
-            if (i < romData.Length - 1 && romData[i] == 0x0D && romData[i + 1] == 0x0A)
+        while (true)
+        {
+            var bytesRead = fileStream.Read(readBuffer, 0, readBuffer.Length);
+            if (bytesRead == 0) break;
+
+            var writeIndex = 0;
+            for (var i = 0; i < bytesRead; i++)
             {
-                normalizedData.Add(0x0A);
-                ++i;
-            }
-            else if (romData[i] == 0x0D) // replace \r with \n
-            {
-                normalizedData.Add(0x0A);
-            }
-            else
-            {
-                normalizedData.Add(romData[i]);
+                var b = readBuffer[i];
+                if (b == 0x0D)
+                {
+                    // replace \r or \r\n with \n
+                    writeBuffer[writeIndex++] = 0x0A;
+                    prevWasCr = true;
+                }
+                else if (b == 0x0A && prevWasCr)
+                {
+                    prevWasCr = false;
+                }
+                else
+                {
+                    writeBuffer[writeIndex++] = b;
+                    prevWasCr = false;
+                }
             }
 
-        return Convert.ToHexStringLower(_hasher.ComputeHash([.. normalizedData]));
+            if (writeIndex > 0)
+                hasher.AppendData(writeBuffer.AsSpan(0, writeIndex));
+        }
+
+        return Convert.ToHexStringLower(hasher.GetHashAndReset());
     }
 }

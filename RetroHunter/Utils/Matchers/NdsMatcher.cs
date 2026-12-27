@@ -1,30 +1,25 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
 public class NdsMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : Md5Matcher(system, romsDictionary)
 {
-    private long _romSize;
     protected override bool CacheHash => false;
-
-    public override (Rom?, List<string>) FindRom(FileInfo file)
-    {
-        _romSize = GetFileSize(file);
-        return base.FindRom(file);
-    }
 
     // From https://github.com/libretro/RetroArch/blob/beceb88cd7d722b86057898c2f47ecad64a7b233/deps/rcheevos/src/rhash/hash.c#L2186
     protected override string ComputeHash(Stream fileStream, string extension)
     {
         const int NDS_HEADER_SIZE = 0x160;
 
-        if (_romSize < NDS_HEADER_SIZE) return "";
+        using var ms = new MemoryStream();
+        fileStream.CopyTo(ms);
+        var romData = ms.ToArray();
 
-        var romData = new byte[_romSize];
-        fileStream.ReadExactly(romData, 0, romData.Length);
+        if (romData.Length < NDS_HEADER_SIZE) return "";
 
         var headerStart = 0;
 
@@ -38,21 +33,19 @@ public class NdsMatcher(GameSystem system, Dictionary<string, Rom> romsDictionar
 
         var arm9AddrStart = header[0x20] | (header[0x21] << 8) | (header[0x22] << 16) | (header[0x23] << 24);
         var arm9Size = header[0x2C] | (header[0x2D] << 8) | (header[0x2E] << 16) | (header[0x2F] << 24);
-        var arm9AddrEnd = arm9AddrStart + arm9Size;
         var arm7AddrStart = header[0x30] | (header[0x31] << 8) | (header[0x32] << 16) | (header[0x33] << 24);
         var arm7Size = header[0x3C] | (header[0x3D] << 8) | (header[0x3E] << 16) | (header[0x3F] << 24);
-        var arm7AddrEnd = arm7AddrStart + arm7Size;
         var iconAddrStart = header[0x68] | (header[0x69] << 8) | (header[0x6A] << 16) | (header[0x6B] << 24);
-        var iconAddrEnd = iconAddrStart + 0xA00;
 
         /* sanity check - code blocks are typically less than 1MB each - assume not a DS ROM */
         if (arm9Size + arm7Size > 16 * 1024 * 1024) return "";
 
-        List<byte> dataToHash = [.. header];
-        dataToHash.AddRange(romData[arm9AddrStart..arm9AddrEnd]);
-        dataToHash.AddRange(romData[arm7AddrStart..arm7AddrEnd]);
-        dataToHash.AddRange(romData[iconAddrStart..iconAddrEnd]);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        hasher.AppendData(header);
+        hasher.AppendData(romData.AsSpan(arm9AddrStart, arm9Size));
+        hasher.AppendData(romData.AsSpan(arm7AddrStart, arm7Size));
+        hasher.AppendData(romData.AsSpan(iconAddrStart, 0xA00));
 
-        return Convert.ToHexStringLower(_hasher.ComputeHash([.. dataToHash]));
+        return Convert.ToHexStringLower(hasher.GetHashAndReset());
     }
 }

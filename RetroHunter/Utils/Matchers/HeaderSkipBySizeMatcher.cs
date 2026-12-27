@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using RetroHunter.Models;
 
@@ -11,20 +11,23 @@ public abstract class HeaderSkipBySizeMatcher(GameSystem system, Dictionary<stri
 
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
-        var (fileStream, extension) = Open(file, true);
-        if (fileStream == null) return (null, [file.FullName]);
+        var (opened, extension) = OpenScoped(file, true);
+        if (opened == null) return (null, [file.FullName]);
 
-        var remainderSize = GetFileSize(file) % MultipleSize;
-        var hasHeader = remainderSize >= 512;
-
-        if (hasHeader)
+        string hash;
+        using (opened)
         {
-            var buffer = new byte[512];
-            fileStream.ReadExactly(buffer, 0, buffer.Length);
-        }
+            var remainderSize = GetFileSize(file) % MultipleSize;
+            var hasHeader = remainderSize >= 512;
 
-        var hash = ComputeHash(fileStream!, extension);
-        Close();
+            if (hasHeader)
+            {
+                var buffer = new byte[512];
+                opened.Stream.ReadExactly(buffer, 0, buffer.Length);
+            }
+
+            hash = ComputeHash(opened.Stream, extension);
+        }
 
         var rom = MatchRomByHash(hash);
 

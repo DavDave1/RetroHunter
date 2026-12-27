@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -32,12 +32,11 @@ public class DreamcastMatcher(GameSystem system, Dictionary<string, Rom> romsDic
 
         if (bootFileData == null) return (null, [file.FullName]);
 
-        var hasher = MD5.Create();
-        hasher.Initialize();
-        hasher.TransformBlock(volumeHeader, 0, 256, null, 0);
-        hasher.TransformFinalBlock(bootFileData, 0, bootFileData.Length);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        hasher.AppendData(volumeHeader.AsSpan(0, 256));
+        hasher.AppendData(bootFileData);
 
-        var rom = MatchRomByHash(Convert.ToHexStringLower(hasher.Hash!));
+        var rom = MatchRomByHash(Convert.ToHexStringLower(hasher.GetHashAndReset()));
 
         return (rom, cdImage.GetAllTrackFiles());
     }

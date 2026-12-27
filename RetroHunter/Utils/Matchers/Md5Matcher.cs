@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -8,10 +9,8 @@ namespace RetroHunter.Utils.Matchers;
 
 public class Md5Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
 {
-    protected static readonly MD5 _hasher = MD5.Create();
-
     // filepath to md5 hash cache
-    private static readonly Dictionary<string, string> _hashesCache = [];
+    private readonly ConcurrentDictionary<string, string> _hashesCache = new(StringComparer.Ordinal);
 
     protected virtual bool CacheHash { get; } = true;
 
@@ -21,10 +20,12 @@ public class Md5Matcher(GameSystem system, Dictionary<string, Rom> romsDictionar
 
         if (string.IsNullOrEmpty(hash))
         {
-            var (fileStream, extension) = Open(file, true);
-            if (fileStream == null) return (null, [file.FullName]);
-            hash = ComputeHash(fileStream, extension);
-            Close();
+            var (opened, extension) = OpenScoped(file, true);
+            if (opened == null) return (null, [file.FullName]);
+            using (opened)
+            {
+                hash = ComputeHash(opened.Stream, extension);
+            }
         }
 
         var rom = MatchRomByHash(hash);
@@ -36,6 +37,6 @@ public class Md5Matcher(GameSystem system, Dictionary<string, Rom> romsDictionar
 
     protected virtual string ComputeHash(Stream fileStream, string extension)
     {
-        return Convert.ToHexStringLower(_hasher.ComputeHash(fileStream));
+        return Convert.ToHexStringLower(MD5.HashData(fileStream));
     }
 }

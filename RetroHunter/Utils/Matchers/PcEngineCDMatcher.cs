@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -39,13 +39,11 @@ public class PcEngineCDMatcher(GameSystem system, Dictionary<string, Rom> romsDi
 
         if (!readOk) return (null, [file.FullName]);
 
-        var hasher = MD5.Create();
-        hasher.Initialize();
-        hasher.TransformBlock(header, 106, 22, null, 0); // Disc title is in last 22 bytes of 128 bytes header
-        hasher.TransformFinalBlock(bootCodeData, 0, bootCodeData.Length);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        hasher.AppendData(header.AsSpan(106, 22)); // Disc title is in last 22 bytes of 128 bytes header
+        hasher.AppendData(bootCodeData);
 
-
-        var rom = MatchRomByHash(Convert.ToHexStringLower(hasher.Hash!));
+        var rom = MatchRomByHash(Convert.ToHexStringLower(hasher.GetHashAndReset()));
 
         return (rom, cdImage.GetAllTrackFiles());
     }

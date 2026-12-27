@@ -1,7 +1,6 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
@@ -15,23 +14,37 @@ public abstract class HeaderSkipByTagMatcher(GameSystem system, Dictionary<strin
 
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
-        var (fileStream, extension) = Open(file, true);
-        if (fileStream == null) return (null, [file.FullName]);
+        var (opened, extension) = OpenScoped(file, true);
+        if (opened == null) return (null, [file.FullName]);
 
-        var hasHeader = CheckHeader(fileStream);
-
-        if (hasHeader)
+        string hash;
+        try
         {
-            for (var i = 0; i < SkipSize; i++) fileStream.ReadByte();
-        }
-        else
-        {
-            Close();
-            (fileStream, extension) = Open(file, true);
-        }
+            var hasHeader = CheckHeader(opened.Stream);
 
-        var hash = ComputeHash(fileStream!, extension);
-        Close();
+            if (hasHeader)
+            {
+                for (var i = 0; i < SkipSize; i++)
+                    if (opened.Stream.ReadByte() == -1)
+                        break;
+            }
+            else if (opened.Stream.CanSeek)
+            {
+                opened.Stream.Seek(0, SeekOrigin.Begin);
+            }
+            else
+            {
+                opened.Dispose();
+                (opened, extension) = OpenScoped(file, true);
+                if (opened == null) return (null, [file.FullName]);
+            }
+
+            hash = ComputeHash(opened.Stream, extension);
+        }
+        finally
+        {
+            opened?.Dispose();
+        }
 
         var rom = MatchRomByHash(hash);
 
@@ -42,8 +55,6 @@ public abstract class HeaderSkipByTagMatcher(GameSystem system, Dictionary<strin
     {
         var buffer = new byte[HeaderTags[0].Length];
         fileStream.ReadExactly(buffer, 0, buffer.Length);
-
-        var readHeaderStr = Encoding.Default.GetString(buffer);
 
         return HeaderTags.Any(tag => buffer.SequenceEqual(tag));
     }

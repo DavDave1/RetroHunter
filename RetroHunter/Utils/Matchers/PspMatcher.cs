@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -9,8 +9,6 @@ namespace RetroHunter.Utils.Matchers;
 
 public class PspMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
 {
-    protected static readonly MD5 _hasher = MD5.Create();
-
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
         if (!MatchesExtension(file)) return (null, [file.FullName]);
@@ -25,7 +23,11 @@ public class PspMatcher(GameSystem system, Dictionary<string, Rom> romsDictionar
 
         if (exeData == null) return (null, [file.FullName]);
 
-        var hash = Convert.ToHexStringLower(_hasher.ComputeHash([.. paramSfoData, .. exeData]));
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        hasher.AppendData(paramSfoData);
+        hasher.AppendData(exeData);
+
+        var hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
         var rom = MatchRomByHash(hash);
 
         return (rom, [file.FullName]);

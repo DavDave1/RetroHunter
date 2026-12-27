@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,11 +12,9 @@ namespace RetroHunter.Utils.Matchers;
 public class NeoGeoCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
     : MatcherBase(system, romsDictionary)
 {
-    private readonly GameSystem _system = system;
-
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
-        if (!_system.SupportedExtensions.Contains(file.Extension)) return (null, [file.FullName]);
+        if (!MatchesExtension(file)) return (null, [file.FullName]);
 
         using var cdImage = new DiskImage(file.FullName);
 

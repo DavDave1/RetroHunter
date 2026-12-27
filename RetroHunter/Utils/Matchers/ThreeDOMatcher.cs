@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -10,8 +10,6 @@ namespace RetroHunter.Utils.Matchers;
 public class ThreeDOMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
     : MatcherBase(system, romsDictionary)
 {
-    protected static readonly MD5 _hasher = MD5.Create();
-
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
         if (!MatchesExtension(file)) return (null, [file.FullName]);
@@ -26,11 +24,11 @@ public class ThreeDOMatcher(GameSystem system, Dictionary<string, Rom> romsDicti
 
         if (volumeHeader == null) return (null, [file.FullName]);
 
-        _hasher.Initialize();
-        _hasher.TransformBlock(volumeHeader, 0, volumeHeader.Length, null, 0);
-        _hasher.TransformFinalBlock(launchMe, 0, launchMe.Length);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        hasher.AppendData(volumeHeader);
+        hasher.AppendData(launchMe);
 
-        var rom = MatchRomByHash(Convert.ToHexStringLower(_hasher.Hash!));
+        var rom = MatchRomByHash(Convert.ToHexStringLower(hasher.GetHashAndReset()));
 
         return (rom, cdImage.GetAllTrackFiles());
     }
