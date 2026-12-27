@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -48,6 +48,9 @@ public partial class RomViewModel : TreeViewItemModel
     private async Task Compress()
     {
         await _mainVm.Compress(Rom);
+        IsRomValid = Rom.Exists();
+        IsRomLinked = Rom.RomFiles.Count > 0;
+        Parent.UpdateStatus();
     }
 
     [RelayCommand]
@@ -67,6 +70,7 @@ public partial class RomViewModel : TreeViewItemModel
             IsRomLinked = false;
             IsRomValid = false;
             Parent.UpdateStatus();
+            await _mainVm.SaveChangesAsync();
         }
         catch (Exception ex)
         {

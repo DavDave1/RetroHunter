@@ -45,7 +45,7 @@ public partial class ConfigureDialogViewModel : ViewModelBase
         InputRomsDirectory = _context.UserConfig.InputRomsDirectory;
         OutputRomsDirectory = _context.UserConfig.OutputRomsDirectory;
         SelectedDirStructureStyle = _context.UserConfig.DirStructureStyle;
-        SelectedGameTypesFilter = _context.UserConfig.GameTypesFilter;
+        SelectedGameTypesFilter = [.. _context.UserConfig.GameTypesFilter];
         ChdmanExePath = _settingsManager.Settings.ChdmanExePath;
         DolphinToolExePath = _settingsManager.Settings.DolphinToolExePath;
     }
@@ -67,17 +67,19 @@ public partial class ConfigureDialogViewModel : ViewModelBase
         _context.UserConfig.InputRomsDirectory = InputRomsDirectory;
         _context.UserConfig.OutputRomsDirectory = OutputRomsDirectory;
         _context.UserConfig.DirStructureStyle = SelectedDirStructureStyle;
-        _context.UserConfig.GameTypesFilter = SelectedGameTypesFilter;
+        _context.UserConfig.GameTypesFilter = [.. SelectedGameTypesFilter];
 
         WasCanceled = false;
-        App.CurrentWindow().Close();
+        if (Avalonia.Application.Current != null)
+            App.CurrentWindow().Close();
     }
 
     [RelayCommand]
     public void Discard()
     {
         WasCanceled = true;
-        App.CurrentWindow().Close();
+        if (Avalonia.Application.Current != null)
+            App.CurrentWindow().Close();
     }
 
     [RelayCommand]
@@ -89,7 +91,7 @@ public partial class ConfigureDialogViewModel : ViewModelBase
 
         var inputDir = result.FirstOrDefault();
 
-        if (inputDir != null) InputRomsDirectory = inputDir.Path.AbsolutePath;
+        if (inputDir != null) InputRomsDirectory = inputDir.Path.LocalPath;
     }
 
     [RelayCommand]
@@ -101,7 +103,7 @@ public partial class ConfigureDialogViewModel : ViewModelBase
 
         var outputDir = result.FirstOrDefault();
 
-        if (outputDir != null) OutputRomsDirectory = outputDir.Path.AbsolutePath;
+        if (outputDir != null) OutputRomsDirectory = outputDir.Path.LocalPath;
     }
 
     [RelayCommand]
