@@ -1,4 +1,4 @@
-﻿using DiskReader.IsoFS;
+using DiskReader.IsoFS;
 using DiskReader.OperaFS;
 
 namespace DiskReader;
@@ -15,7 +15,7 @@ public class DiskImage : IDisposable
 
     public DiskImage(string filePath, ReadMode readMode = ReadMode.SkipAudioTracks)
     {
-        if (Path.GetExtension(filePath) == ".iso")
+        if (string.Equals(Path.GetExtension(filePath), ".iso", StringComparison.OrdinalIgnoreCase))
         {
             _fsProvider = new IsoImageFileSystemProvider(filePath);
         }
