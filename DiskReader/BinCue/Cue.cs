@@ -83,17 +83,17 @@ public class Cue
 
                 if (lineSplit[2] == "AUDIO")
                 {
-                    Tracks.Last().TrackType = Track.ETrackType.Audio;
+                    Tracks.Last().TrackType = TrackMode.Audio;
                     Tracks.Last().SectorSize = 2352;
                 }
                 else if (lineSplit[2].StartsWith("MODE2"))
                 {
-                    Tracks.Last().TrackType = Track.ETrackType.Mode2;
+                    Tracks.Last().TrackType = TrackMode.Mode2;
                     Tracks.Last().SectorSize = int.Parse(lineSplit[2].Split('/').Skip(1).First());
                 }
                 else if (lineSplit[2].StartsWith("MODE1"))
                 {
-                    Tracks.Last().TrackType = Track.ETrackType.Mode1;
+                    Tracks.Last().TrackType = TrackMode.Mode1;
                     Tracks.Last().SectorSize = int.Parse(lineSplit[2].Split('/').Skip(1).First());
                 }
                 else
@@ -151,7 +151,7 @@ public class Cue
     {
         _trackIndex = Tracks
             .FindIndex(t => t.SessionNr == session && (_readMode == DiscReadMode.TreatAudioTracksAsData ||
-                                                       t.TrackType != Track.ETrackType.Audio));
+                                                       t.TrackType != TrackMode.Audio));
 
         return _trackIndex >= 0;
     }
@@ -164,7 +164,7 @@ public class Cue
         {
             if (Tracks[_trackIndex].SessionNr == session &&
                 (_readMode == DiscReadMode.TreatAudioTracksAsData ||
-                 Tracks[_trackIndex].TrackType != Track.ETrackType.Audio))
+                 Tracks[_trackIndex].TrackType != TrackMode.Audio))
                 break;
 
             _trackIndex++;

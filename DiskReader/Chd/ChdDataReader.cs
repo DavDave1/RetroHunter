@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using DiskReader.BinCue;
 
 [assembly: InternalsVisibleTo("RetroHunter.Tests")]
 
@@ -9,23 +8,15 @@ public class ChdDataReader : IDiscReader
 {
     private readonly string _chdFileName;
     private readonly byte[] _hunkBuffer = [];
-
     private readonly uint _hunkSize;
-
     private readonly DiscReadMode _readMode;
     private readonly uint _sectorsPerHunk;
-    private readonly List<Track> _tracks = [];
-
+    private readonly List<DiscTrack> _tracks = [];
     private readonly SafeChdHandle? _chd;
     private readonly Func<uint, byte[], bool> _readHunk;
-    private int _currentHunk = -1;
-    private uint _currentHunkOffset;
-    private uint _currentLba;
-    private uint _positionInSector;
-    private uint _trackFileOffset;
-    private bool _disposed;
 
-    private int _trackIndex;
+    private int _currentHunk = -1;
+    private bool _disposed;
 
     public ChdDataReader(string filePath, DiscReadMode readMode)
     {
@@ -49,7 +40,6 @@ public class ChdDataReader : IDiscReader
             _hunkBuffer = new byte[_hunkSize];
 
             ParseTrackList();
-            OpenFirstTrack();
         }
         catch
         {
@@ -62,7 +52,7 @@ public class ChdDataReader : IDiscReader
         string fileName,
         DiscReadMode readMode,
         uint hunkSize,
-        IReadOnlyList<Track> tracks,
+        IReadOnlyList<DiscTrack> tracks,
         Func<uint, byte[], bool> readHunk)
     {
         ArgumentNullException.ThrowIfNull(tracks);
@@ -73,62 +63,73 @@ public class ChdDataReader : IDiscReader
         _hunkSize = hunkSize;
         _sectorsPerHunk = _hunkSize / ChdConstants.CHD_CD_SECTOR_DATA_SIZE;
         _hunkBuffer = new byte[_hunkSize];
-        _tracks = [.. tracks];
         _readHunk = readHunk;
 
-        OpenFirstTrack();
+        foreach (var track in tracks)
+        {
+            if (_readMode == DiscReadMode.TreatAudioTracksAsData || track.Mode != TrackMode.Audio)
+                _tracks.Add(track);
+        }
     }
 
-    public bool Seek(uint lba)
+    public IReadOnlyList<DiscTrack> Tracks => _tracks;
+
+    public bool ReadSector(int trackIndex, uint relativeLba, Span<byte> buffer)
     {
-        var disc_frame = lba;
-        var hunk_index = disc_frame / _sectorsPerHunk;
+        if (_disposed || (uint)trackIndex >= (uint)_tracks.Count || _sectorsPerHunk == 0)
+            return false;
 
-        if (_currentHunk != hunk_index)
-        {
-            if (!_readHunk(hunk_index, _hunkBuffer)) return false;
+        var track = _tracks[trackIndex];
+        if (relativeLba >= track.FrameCount || buffer.Length > track.SectorSize)
+            return false;
 
-            _currentHunk = (int)hunk_index;
-        }
+        if (buffer.IsEmpty)
+            return true;
 
-        _currentHunkOffset = disc_frame % _sectorsPerHunk * ChdConstants.CHD_CD_SECTOR_DATA_SIZE;
-        _currentLba = lba;
-        _positionInSector = 0;
+        var discFrame = track.StartLba + relativeLba;
+        if (!EnsureHunkLoaded(discFrame, out var hunkOffset))
+            return false;
 
+        if (hunkOffset + buffer.Length > _hunkBuffer.Length)
+            return false;
+
+        _hunkBuffer.AsSpan(hunkOffset, buffer.Length).CopyTo(buffer);
         return true;
     }
 
-    public bool SeekRelative(uint lba)
+    public bool ReadData(int trackIndex, uint relativeLba, Span<byte> buffer)
     {
-        return Seek(lba + _trackFileOffset);
-    }
+        if (_disposed || (uint)trackIndex >= (uint)_tracks.Count || _sectorsPerHunk == 0)
+            return false;
 
-    public bool Read(byte[] buffer)
-    {
-        if (_tracks.Count == 0 || _trackIndex < 0 || _trackIndex >= _tracks.Count) return false;
+        var track = _tracks[trackIndex];
+        var userDataSize = track.UserDataSize;
+        if (userDataSize <= 0)
+            return false;
 
-        var track = _tracks[_trackIndex];
-        var sectorRawSize = track.SectorRawSize;
-        if (sectorRawSize <= 0) return false;
+        if (buffer.IsEmpty)
+            return true;
 
-        var sectorHeaderSize = track.SectorHeaderSize;
-        var readLen = 0;
-        var nextLba = _currentLba;
-        while (readLen < buffer.Length)
+        var written = 0;
+        uint sectorOffset = 0;
+        while (written < buffer.Length)
         {
-            if (_positionInSector >= sectorRawSize)
-            {
-                nextLba++;
-                if (!Seek(nextLba)) return false;
-            }
+            var currentRelativeLba = relativeLba + sectorOffset;
+            if (currentRelativeLba >= track.FrameCount)
+                return false;
 
-            var sizeToRead = Math.Min(sectorRawSize - (int)_positionInSector, buffer.Length - readLen);
-            var hunkStart = (int)_currentHunkOffset + sectorHeaderSize + (int)_positionInSector;
+            var discFrame = track.StartLba + currentRelativeLba;
+            if (!EnsureHunkLoaded(discFrame, out var hunkOffset))
+                return false;
 
-            _hunkBuffer.AsSpan(hunkStart, sizeToRead).CopyTo(buffer.AsSpan(readLen));
+            var toCopy = Math.Min(userDataSize, buffer.Length - written);
+            var srcStart = hunkOffset + track.SectorHeaderSize;
+            if (srcStart < 0 || srcStart + toCopy > _hunkBuffer.Length)
+                return false;
 
-            readLen += sizeToRead;
-            _positionInSector += (uint)sizeToRead;
+            _hunkBuffer.AsSpan(srcStart, toCopy).CopyTo(buffer.Slice(written, toCopy));
+            written += toCopy;
+            sectorOffset++;
         }
 
         return true;
@@ -148,41 +149,22 @@ public class ChdDataReader : IDiscReader
         GC.SuppressFinalize(this);
     }
 
-    public bool OpenFirstTrack(uint session = 1)
+    private bool EnsureHunkLoaded(uint discFrame, out int hunkOffset)
     {
-        _trackIndex = 0;
-        _trackFileOffset = 0;
-
-        foreach (var track in _tracks)
+        var hunkIndex = discFrame / _sectorsPerHunk;
+        if (_currentHunk != (int)hunkIndex)
         {
-            if ((_readMode == DiscReadMode.TreatAudioTracksAsData || track.TrackType != Track.ETrackType.Audio) &&
-                track.SessionNr == session)
-                break;
+            if (!_readHunk(hunkIndex, _hunkBuffer))
+            {
+                hunkOffset = 0;
+                return false;
+            }
 
-            _trackIndex++;
-            _trackFileOffset += (uint)track.TrackSize;
+            _currentHunk = (int)hunkIndex;
         }
 
-        return _trackIndex >= 0 && _trackIndex < _tracks.Count;
-    }
-
-    public bool OpenNextTrack(uint session = 1)
-    {
-        while (_trackIndex < _tracks.Count)
-        {
-            if (_trackIndex >= 0)
-                _trackFileOffset += (uint)_tracks[_trackIndex].TrackSize;
-
-            _trackIndex++;
-            if (_trackIndex >= _tracks.Count) return false;
-
-            var track = _tracks[_trackIndex];
-            if ((_readMode == DiscReadMode.TreatAudioTracksAsData || track.TrackType != Track.ETrackType.Audio) &&
-                track.SessionNr == session)
-                return true;
-        }
-
-        return false;
+        hunkOffset = (int)(discFrame % _sectorsPerHunk * ChdConstants.CHD_CD_SECTOR_DATA_SIZE);
+        return true;
     }
 
     private void ParseTrackList()
@@ -190,12 +172,16 @@ public class ChdDataReader : IDiscReader
         if (_chd == null) return;
 
         uint trackIndex = 0;
+        uint nextStartLba = 0;
         while (true)
         {
-            var track = LibChdAccess.GetMetadata(_chd, trackIndex);
+            var track = LibChdAccess.GetMetadata(_chd, trackIndex, nextStartLba);
             if (track == null) break;
 
-            _tracks.Add(track);
+            nextStartLba += track.FrameCount;
+
+            if (_readMode == DiscReadMode.TreatAudioTracksAsData || track.Mode != TrackMode.Audio)
+                _tracks.Add(track);
 
             trackIndex++;
         }

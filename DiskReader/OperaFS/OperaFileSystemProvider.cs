@@ -5,6 +5,7 @@ namespace DiskReader.OperaFS;
 public class OperaFileSystemProvider : IFileSystem
 {
     private readonly IDiscReader _reader;
+    private readonly int _trackIndex;
     private readonly VolumeHeaderInfo _volumeHeader;
 
     public OperaFileSystemProvider(IDiscReader reader)
@@ -13,15 +14,17 @@ public class OperaFileSystemProvider : IFileSystem
 
         _reader = reader;
 
-        if (!reader.OpenFirstTrack() || !TryReadVolumeHeader(reader, out var volumeHeader))
+        if (!TryFindOperaTrack(reader, out var trackIndex, out var volumeHeader))
             throw new UnsupportedFormatException("Invalid OperaFS volume header identifier.");
 
+        _trackIndex = trackIndex;
         _volumeHeader = volumeHeader;
     }
 
-    private OperaFileSystemProvider(IDiscReader reader, VolumeHeaderInfo volumeHeader)
+    private OperaFileSystemProvider(IDiscReader reader, int trackIndex, VolumeHeaderInfo volumeHeader)
     {
         _reader = reader;
+        _trackIndex = trackIndex;
         _volumeHeader = volumeHeader;
     }
 
@@ -29,11 +32,8 @@ public class OperaFileSystemProvider : IFileSystem
     {
         ArgumentNullException.ThrowIfNull(reader);
 
-        if (!reader.OpenFirstTrack())
-            return null;
-
-        return TryReadVolumeHeader(reader, out var volumeHeader)
-            ? new OperaFileSystemProvider(reader, volumeHeader)
+        return TryFindOperaTrack(reader, out var trackIndex, out var volumeHeader)
+            ? new OperaFileSystemProvider(reader, trackIndex, volumeHeader)
             : null;
     }
 
@@ -44,20 +44,20 @@ public class OperaFileSystemProvider : IFileSystem
         var record = GetFile(filename);
         if (record == null) return null;
 
-        if (!_reader.Seek(record.Offset)) return null;
+        var track = _reader.Tracks[_trackIndex];
+        if (record.Offset < track.StartLba) return null;
+
+        using var stream = new DiscTrackStream(_reader, _trackIndex);
+        stream.Position = (long)(record.Offset - track.StartLba) * track.UserDataSize;
 
         var buffer = new byte[record.ByteCount];
-        return _reader.Read(buffer) ? buffer : null;
+        return TryReadExact(stream, buffer) ? buffer : null;
     }
 
     public byte[] GetVolumeHeader()
     {
-        _reader.OpenFirstTrack();
-        _reader.SeekRelative(0);
-
         var volHeader = new byte[VolumeHeaderInfo.HeaderSize];
-        _reader.Read(volHeader);
-
+        _reader.ReadData(_trackIndex, 0, volHeader);
         return volHeader;
     }
 
@@ -66,33 +66,111 @@ public class OperaFileSystemProvider : IFileSystem
         var pathParts = filename.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
         if (pathParts.Length == 0) return null;
 
-        if (!_reader.Seek(_volumeHeader.RootDirectoryFirstCopyLocation))
-            return null;
-
-        var currentDir = new OperaFsDirectory(_reader, _volumeHeader.RootDirectoryFirstCopyLocation);
+        using var stream = new DiscTrackStream(_reader, _trackIndex);
+        var currentDir = ReadDirectory(stream, _reader.Tracks[_trackIndex], _volumeHeader.RootDirectoryFirstCopyLocation);
+        if (currentDir == null) return null;
 
         OperaFsEntry? currentEntry = null;
         foreach (var dir in pathParts)
         {
             currentEntry = currentDir.Entries.FirstOrDefault(e => e.FileName == dir);
-
             if (currentEntry == null) break;
 
-            if (currentEntry.IsDir()) currentDir = currentEntry.AsDirectory(_reader);
+            if (currentEntry.IsDir())
+            {
+                currentDir = ReadDirectory(stream, _reader.Tracks[_trackIndex], currentEntry.Offset);
+                if (currentDir == null) return null;
+            }
         }
 
         return currentEntry;
     }
 
-    private static bool TryReadVolumeHeader(IDiscReader reader, [NotNullWhen(true)] out VolumeHeaderInfo? volumeHeader)
+    private static OperaFsDirectory? ReadDirectory(DiscTrackStream stream, DiscTrack track, uint sector)
+    {
+        if (sector < track.StartLba) return null;
+
+        stream.Position = (long)(sector - track.StartLba) * track.UserDataSize;
+
+        Span<byte> headerBuffer = stackalloc byte[OperaFsDirectoryHeader.HeaderSize];
+        if (!TryReadExact(stream, headerBuffer))
+            return null;
+
+        var header = new OperaFsDirectoryHeader(headerBuffer);
+        List<OperaFsEntry> entries = [];
+        Span<byte> entryBuffer = stackalloc byte[OperaFsEntry.EntrySize];
+
+        while (true)
+        {
+            if (!TryReadExact(stream, entryBuffer))
+                return null;
+
+            var entry = new OperaFsEntry(entryBuffer);
+            entries.Add(entry);
+
+            if (entry.IsLastEntry())
+                break;
+
+            var skipBytes = (long)entry.CopiesCount * 4;
+            if (skipBytes > 0)
+            {
+                if (stream.Position + skipBytes > stream.Length)
+                    return null;
+
+                stream.Seek(skipBytes, SeekOrigin.Current);
+            }
+        }
+
+        return new OperaFsDirectory(header, entries);
+    }
+
+    private static bool TryReadExact(Stream stream, Span<byte> buffer)
+    {
+        var totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            var read = stream.Read(buffer[totalRead..]);
+            if (read == 0)
+                return false;
+
+            totalRead += read;
+        }
+
+        return true;
+    }
+
+    private static bool TryFindOperaTrack(
+        IDiscReader reader,
+        out int trackIndex,
+        [NotNullWhen(true)] out VolumeHeaderInfo? volumeHeader)
+    {
+        for (var i = 0; i < reader.Tracks.Count; i++)
+        {
+            var track = reader.Tracks[i];
+            if (track.SessionNumber != 1 || track.Mode == TrackMode.Audio)
+                continue;
+
+            if (TryReadVolumeHeader(reader, i, out volumeHeader))
+            {
+                trackIndex = i;
+                return true;
+            }
+        }
+
+        trackIndex = -1;
+        volumeHeader = null;
+        return false;
+    }
+
+    private static bool TryReadVolumeHeader(
+        IDiscReader reader,
+        int trackIndex,
+        [NotNullWhen(true)] out VolumeHeaderInfo? volumeHeader)
     {
         volumeHeader = null;
 
-        if (!reader.SeekRelative(0))
-            return false;
-
         var volHeader = new byte[VolumeHeaderInfo.HeaderSize];
-        if (!reader.Read(volHeader))
+        if (!reader.ReadData(trackIndex, 0, volHeader))
             return false;
 
         return VolumeHeaderInfo.TryParse(volHeader, out volumeHeader);

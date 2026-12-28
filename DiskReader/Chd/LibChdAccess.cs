@@ -1,7 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using DiskReader.BinCue;
-using static DiskReader.BinCue.Track;
 
 namespace DiskReader.Chd;
 
@@ -31,28 +29,28 @@ internal static partial class LibChdAccess
             ref resultLen, IntPtr.Zero, IntPtr.Zero) == 0;
     }
 
-    internal static Track? GetMetadata(SafeChdHandle chd_file, uint tack_index)
+    internal static DiscTrack? GetMetadata(SafeChdHandle chd_file, uint trackIndex, uint startLba = 0)
     {
         var metadataStr = new byte[256];
         uint resultLen = 0;
 
-        var result = GetMetadataInternal(chd_file, ChdConstants.CDROM_TRACK_METADATA2_TAG, tack_index, metadataStr,
+        var result = GetMetadataInternal(chd_file, ChdConstants.CDROM_TRACK_METADATA2_TAG, trackIndex, metadataStr,
             (uint)metadataStr.Length, ref resultLen, IntPtr.Zero, IntPtr.Zero);
 
         // Failed, try with V1 metadata
         if (result != 0)
-            result = GetMetadataInternal(chd_file, ChdConstants.CDROM_TRACK_METADATA_TAG, tack_index, metadataStr,
+            result = GetMetadataInternal(chd_file, ChdConstants.CDROM_TRACK_METADATA_TAG, trackIndex, metadataStr,
                 (uint)metadataStr.Length, ref resultLen, IntPtr.Zero, IntPtr.Zero);
 
         // Failed, is this a GDROM
         if (result != 0)
-            result = GetMetadataInternal(chd_file, ChdConstants.GDROM_TRACK_METADATA_TAG, tack_index, metadataStr,
+            result = GetMetadataInternal(chd_file, ChdConstants.GDROM_TRACK_METADATA_TAG, trackIndex, metadataStr,
                 (uint)metadataStr.Length, ref resultLen, IntPtr.Zero, IntPtr.Zero);
 
         // Failed, is this a DVD
         if (result != 0)
         {
-            result = GetMetadataInternal(chd_file, ChdConstants.DVD_METADATA_TAG, tack_index, metadataStr,
+            result = GetMetadataInternal(chd_file, ChdConstants.DVD_METADATA_TAG, trackIndex, metadataStr,
                 (uint)metadataStr.Length, ref resultLen, IntPtr.Zero, IntPtr.Zero);
             if (result == 0)
             {
@@ -63,43 +61,55 @@ internal static partial class LibChdAccess
 
         if (result != 0) return null;
 
-        var metadata = Encoding.UTF8.GetString(metadataStr[..(int)resultLen]).Split(' ').ToList();
+        var metadata = Encoding.UTF8.GetString(metadataStr[..(int)resultLen]).Split(' ');
+        var trackNumber = int.Parse(metadata[0].Replace("TRACK:", ""));
+        var mode = TypeStringToTrackMode(metadata[1].Replace("TYPE:", ""));
+        var frameCount = uint.Parse(metadata[3].Replace("FRAMES:", ""));
+        const int sectorSize = ChdConstants.CHD_CD_SECTOR_DATA_SIZE;
 
-        return new Track
+        return new DiscTrack
         {
-            TrackNr = int.Parse(metadata[0].Replace("TRACK:", "")),
-            TrackType = TypeStringToTrackMode(metadata[1].Replace("TYPE:", "")),
-            TrackSize = int.Parse(metadata[3].Replace("FRAMES:", "")),
-            SectorSize = ChdConstants.CHD_CD_SECTOR_DATA_SIZE,
-            SessionNr = 1
+            TrackNumber = trackNumber,
+            SessionNumber = 1,
+            Mode = mode,
+            StartLba = startLba,
+            FrameCount = frameCount,
+            ByteLength = (long)frameCount * sectorSize,
+            SectorSize = sectorSize,
+            SectorHeaderSize = DiscTrack.GetSectorHeaderSize(mode, sectorSize),
+            UserDataSize = mode == TrackMode.Audio ? 2352 : DiscTrack.GetUserDataSize(mode, sectorSize)
         };
     }
 
-
-    internal static Track CreateDvdTrack(uint hunkBytes, uint totalHunks)
+    internal static DiscTrack CreateDvdTrack(uint hunkBytes, uint totalHunks)
     {
-        return new Track
+        var sectorSize = (int)hunkBytes;
+        return new DiscTrack
         {
-            TrackNr = 0,
-            TrackType = ETrackType.Mode1,
-            TrackSize = (long)hunkBytes * totalHunks,
-            SectorSize = (int)hunkBytes,
-            SessionNr = 1
+            TrackNumber = 0,
+            SessionNumber = 1,
+            Mode = TrackMode.Mode1,
+            StartLba = 0,
+            FrameCount = totalHunks,
+            ByteLength = (long)hunkBytes * totalHunks,
+            SectorSize = sectorSize,
+            SectorHeaderSize = 0,
+            UserDataSize = DiscTrack.GetUserDataSize(TrackMode.Mode1, sectorSize)
         };
     }
 
-    private static ETrackType TypeStringToTrackMode(string type)
+    private static TrackMode TypeStringToTrackMode(string type)
     {
         return type switch
         {
-            "MODE1_RAW" => ETrackType.Mode1Raw,
-            "MODE1" => ETrackType.Mode1,
-            "MODE2" => ETrackType.Mode2,
-            "MODE2_RAW" => ETrackType.Mode2Raw,
-            "MODE2_FORM1" => ETrackType.Mode2Form1,
-            "MODE2_FORM2" => ETrackType.Mode2Form2,
-            "MODE2_FORM_MIX" => ETrackType.Mode2FormMix,
-            "AUDIO" => ETrackType.Audio,
+            "MODE1_RAW" => TrackMode.Mode1Raw,
+            "MODE1" => TrackMode.Mode1,
+            "MODE2" => TrackMode.Mode2,
+            "MODE2_RAW" => TrackMode.Mode2Raw,
+            "MODE2_FORM1" => TrackMode.Mode2Form1,
+            "MODE2_FORM2" => TrackMode.Mode2Form2,
+            "MODE2_FORM_MIX" => TrackMode.Mode2FormMix,
+            "AUDIO" => TrackMode.Audio,
             _ => throw new UnsupportedFormatException($"Unknown track type '{type}'.")
         };
     }

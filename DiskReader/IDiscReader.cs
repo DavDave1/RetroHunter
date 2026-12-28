@@ -2,15 +2,11 @@ namespace DiskReader;
 
 public interface IDiscReader : IDisposable
 {
-    bool Seek(uint lba);
+    IReadOnlyList<DiscTrack> Tracks { get; }
 
-    bool SeekRelative(uint lba);
+    bool ReadSector(int trackIndex, uint relativeLba, Span<byte> buffer);
 
-    bool Read(byte[] buffer);
+    bool ReadData(int trackIndex, uint relativeLba, Span<byte> buffer);
 
     List<string> GetAllTrackFiles();
-
-    bool OpenFirstTrack(uint session = 1);
-
-    bool OpenNextTrack(uint session = 1);
 }

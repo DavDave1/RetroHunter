@@ -215,8 +215,7 @@ public class DiskImageProbingTests : IDisposable
             Assert.Null(RawIsoFileSystemProvider.TryCreate(reader));
 
             // Reader remains open and usable because the caller owns its lifetime.
-            Assert.True(reader.OpenFirstTrack());
-            Assert.True(reader.Read(new byte[2048]));
+            Assert.True(reader.ReadData(0, 0, new byte[2048]));
         }
 
         AssertFileReleasedAndDeletable(binPath);
@@ -232,8 +231,7 @@ public class DiskImageProbingTests : IDisposable
             Assert.Null(OperaFileSystemProvider.TryCreate(reader));
 
             // Reader remains open and usable because the caller owns its lifetime.
-            Assert.True(reader.OpenFirstTrack());
-            Assert.True(reader.Read(new byte[2048]));
+            Assert.True(reader.ReadData(0, 0, new byte[2048]));
         }
 
         AssertFileReleasedAndDeletable(binPath);
@@ -350,7 +348,7 @@ public class DiskImageProbingTests : IDisposable
     }
 
     [Fact]
-    public void DiskImage_ReadDataRawThenReadFile_BothSucceedOnSharedReader()
+    public void DiskImage_InterleavedReadDataRawAndReadFileAndGetVolumeHeader_ZeroStateCorruption()
     {
         var expected = Encoding.UTF8.GetBytes("shared reader payload");
         var isoPath = WriteMinimalIso("shared.iso", "DATA.BIN", expected);
@@ -359,13 +357,22 @@ public class DiskImageProbingTests : IDisposable
         {
             Assert.True(disk.HasFileSystem);
 
-            var rawSector = new byte[IsoDiscReader.SectorSize];
-            Assert.True(disk.ReadDataRaw(rawSector, 16, 0));
-            Assert.Equal((byte)0x01, rawSector[0]);
-            Assert.Equal("CD001"u8.ToArray(), rawSector[1..6]);
+            var rawPvd = new byte[IsoDiscReader.SectorSize];
+            Assert.True(disk.ReadDataRaw(rawPvd, 16, 0));
+            Assert.Equal((byte)0x01, rawPvd[0]);
+            Assert.Equal("CD001"u8.ToArray(), rawPvd[1..6]);
 
-            Assert.True(disk.TryReadFile("DATA.BIN", out var fileData));
-            Assert.Equal(expected, fileData);
+            Assert.Equal(expected, disk.ReadFile("DATA.BIN"));
+
+            // Interleave raw reads of a different sector and missing sector before re-reading file & volume header.
+            var rawPayload = new byte[expected.Length];
+            Assert.True(disk.ReadDataRaw(rawPayload, 21, 0));
+            Assert.Equal(expected, rawPayload);
+            Assert.False(disk.ReadDataRaw(new byte[IsoDiscReader.SectorSize], 999, 0));
+
+            Assert.Equal(expected, disk.ReadFile("DATA.BIN"));
+            Assert.Equal(IsoDiscReader.SectorSize, disk.GetVolumeHeader().Length);
+            Assert.Equal(expected, disk.ReadFile("DATA.BIN"));
         }
 
         AssertFileReleasedAndDeletable(isoPath);
@@ -390,7 +397,7 @@ public class DiskImageProbingTests : IDisposable
     }
 
     [Fact]
-    public void DiskImage_OperaFileSystem_ProbedViaSharedReaderWithZeroNotImplemented()
+    public void DiskImage_OperaFileSystem_ProbedViaSharedReaderAndInterleavedWithReadDataRaw()
     {
         var sectors = new Dictionary<uint, byte[]>();
 
@@ -415,16 +422,137 @@ public class DiskImageProbingTests : IDisposable
         BinaryPrimitives.WriteUInt32BigEndian(entry[68..72], 5u);
         sectors[2] = dirSector;
 
-        sectors[5] = payload;
+        var fileSector = new byte[2048];
+        payload.CopyTo(fileSector, 0);
+        sectors[5] = fileSector;
 
-        var fakeReader = new FakeDiscReader(sectors);
+        var fakeReader = new FakeDiscReader(sectors, frameCount: 6);
         using var disk = new DiskImage(fakeReader);
 
         Assert.True(disk.HasFileSystem);
         Assert.Equal(VolumeHeaderInfo.HeaderSize, disk.GetVolumeHeader().Length);
+
         Assert.True(disk.TryReadFile("LaunchMe", out var readPayload));
         Assert.Equal(payload, readPayload);
-        Assert.True(disk.ReadDataRaw(new byte[4], 5, 0));
+
+        var raw = new byte[4];
+        Assert.True(disk.ReadDataRaw(raw, 5, 0));
+        Assert.Equal(payload, raw);
+        Assert.False(disk.ReadDataRaw(raw, 99, 0));
+
+        // Subsequent file read and volume header read remain uncorrupted.
+        Assert.Equal(payload, disk.ReadFile("LaunchMe"));
+        Assert.Equal(operaSig, disk.GetVolumeHeader()[..operaSig.Length]);
+    }
+
+    [Fact]
+    public void OperaFileSystemTypes_ParseBigEndianSpanWithoutAllocatingOrReaderIo()
+    {
+        var headerBytes = new byte[VolumeHeaderInfo.HeaderSize];
+        byte[] sig = [0x01, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x01];
+        sig.CopyTo(headerBytes, 0);
+        Encoding.UTF8.GetBytes("CommentText").CopyTo(headerBytes, 8);
+        Encoding.UTF8.GetBytes("VolumeLabel").CopyTo(headerBytes, 40);
+        BinaryPrimitives.WriteUInt32BigEndian(headerBytes.AsSpan(76, 4), 2048u);
+        BinaryPrimitives.WriteUInt32BigEndian(headerBytes.AsSpan(80, 4), 1000u);
+        BinaryPrimitives.WriteUInt32BigEndian(headerBytes.AsSpan(84, 4), 0x12345678u);
+        BinaryPrimitives.WriteUInt32BigEndian(headerBytes.AsSpan(88, 4), 4u);
+        BinaryPrimitives.WriteUInt32BigEndian(headerBytes.AsSpan(92, 4), 2048u);
+        BinaryPrimitives.WriteUInt32BigEndian(headerBytes.AsSpan(96, 4), 2u);
+        BinaryPrimitives.WriteUInt32BigEndian(headerBytes.AsSpan(100, 4), 42u);
+
+        Assert.True(VolumeHeaderInfo.TryParse(headerBytes.AsSpan(), out var volume));
+        Assert.Equal("CommentText", volume.Comment);
+        Assert.Equal("VolumeLabel", volume.Label);
+        Assert.Equal(2048u, volume.BlockSize);
+        Assert.Equal(1000u, volume.BlockCount);
+        Assert.Equal(0x12345678u, volume.RootDirectoryIdentifier);
+        Assert.Equal(4u, volume.RootDirectoryBlocksCount);
+        Assert.Equal(2048u, volume.RootDirectoryBlockSize);
+        Assert.Equal(2u, volume.RootDirectoryCopiesCount);
+        Assert.Equal(42u, volume.RootDirectoryFirstCopyLocation);
+
+        var dirHeaderBytes = new byte[OperaFsDirectoryHeader.HeaderSize];
+        BinaryPrimitives.WriteInt32BigEndian(dirHeaderBytes.AsSpan(0, 4), 7);
+        BinaryPrimitives.WriteInt32BigEndian(dirHeaderBytes.AsSpan(4, 4), -1);
+        BinaryPrimitives.WriteUInt32BigEndian(dirHeaderBytes.AsSpan(8, 4), 0x00000001u);
+        BinaryPrimitives.WriteUInt32BigEndian(dirHeaderBytes.AsSpan(12, 4), 512u);
+        BinaryPrimitives.WriteUInt32BigEndian(dirHeaderBytes.AsSpan(16, 4), 20u);
+
+        var dirHeader = new OperaFsDirectoryHeader(dirHeaderBytes);
+        Assert.Equal(7, dirHeader.NextBlock);
+        Assert.Equal(-1, dirHeader.PreviousBlock);
+        Assert.Equal(1u, dirHeader.Flags);
+        Assert.Equal(512u, dirHeader.DirectoryEndOffset);
+        Assert.Equal(20u, dirHeader.DirectoryStartOffset);
+
+        var entryBytes = new byte[OperaFsEntry.EntrySize];
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(0, 4), 0x40000007u);
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(4, 4), 0xAABBCCDDu);
+        Encoding.ASCII.GetBytes("*dir").CopyTo(entryBytes, 8);
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(12, 4), 2048u);
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(16, 4), 4096u);
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(20, 4), 2u);
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(24, 4), 1u);
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(28, 4), 3u);
+        Encoding.ASCII.GetBytes("SubDir").CopyTo(entryBytes, 32);
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(64, 4), 1u);
+        BinaryPrimitives.WriteUInt32BigEndian(entryBytes.AsSpan(68, 4), 99u);
+
+        var entry = new OperaFsEntry(entryBytes);
+        Assert.True(entry.IsDir());
+        Assert.True(entry.IsLastEntry());
+        Assert.Equal(0xAABBCCDDu, entry.Identifier);
+        Assert.Equal("*dir", entry.EntryType);
+        Assert.Equal(2048u, entry.BlockSize);
+        Assert.Equal(4096u, entry.ByteCount);
+        Assert.Equal(2u, entry.BlockCount);
+        Assert.Equal(1u, entry.Burst);
+        Assert.Equal(3u, entry.Gap);
+        Assert.Equal("SubDir", entry.FileName);
+        Assert.Equal(1u, entry.CopiesCount);
+        Assert.Equal(99u, entry.Offset);
+
+        var dir = new OperaFsDirectory(dirHeader, [entry]);
+        Assert.Single(dir.Entries);
+        Assert.Same(dirHeader, dir.Header);
+    }
+
+    [Fact]
+    public void IsoFileSystemTypes_ParseLittleAndBigEndianFieldsWithBinaryPrimitives()
+    {
+        var pvd = new byte[2048];
+        pvd[0] = 0x01;
+        "CD001"u8.CopyTo(pvd.AsSpan(1, 5));
+        pvd[6] = 0x01;
+        Encoding.UTF8.GetBytes("SYSTEM".PadRight(32)).CopyTo(pvd.AsSpan(8, 32));
+        Encoding.UTF8.GetBytes("VOLUME".PadRight(32)).CopyTo(pvd.AsSpan(40, 32));
+        WriteBothEndianUInt32(pvd.AsSpan(80, 8), 12345u);
+        WriteBothEndianUInt16(pvd.AsSpan(120, 4), 2);
+        WriteBothEndianUInt16(pvd.AsSpan(124, 4), 1);
+        WriteBothEndianUInt16(pvd.AsSpan(128, 4), 2048);
+        WriteBothEndianUInt32(pvd.AsSpan(132, 8), 256u);
+        BinaryPrimitives.WriteInt32LittleEndian(pvd.AsSpan(140, 4), 19);
+        BinaryPrimitives.WriteInt32LittleEndian(pvd.AsSpan(144, 4), 20);
+        BinaryPrimitives.WriteInt32BigEndian(pvd.AsSpan(148, 4), 21);
+        BinaryPrimitives.WriteInt32BigEndian(pvd.AsSpan(152, 4), 22);
+        WriteDirectoryRecord(pvd.AsSpan(156, 34), 18, 2048, isDirectory: true, [0x00]);
+
+        var parsed = new PrimaryVolume(pvd);
+        Assert.Equal("CD001", parsed.Identifier);
+        Assert.Equal("SYSTEM", parsed.SystemIdentifier);
+        Assert.Equal("VOLUME", parsed.VolumeIdentifier);
+        Assert.Equal(12345, parsed.VolumeSpaceSize);
+        Assert.Equal(2, parsed.VolumeSetSize);
+        Assert.Equal(1, parsed.VolumeSequenceNumber);
+        Assert.Equal(2048, parsed.LogicalBlockSize);
+        Assert.Equal(256, parsed.PathTableSize);
+        Assert.Equal(19, parsed.PathTableLocation);
+        Assert.Equal(20, parsed.OptPathTableLocation);
+        Assert.Equal(21, parsed.PathTableBELbaLocation);
+        Assert.Equal(22, parsed.OptPathTableBELbaLocation);
+        Assert.Equal(18u, parsed.RootDirectory.Location);
+        Assert.Equal(2048, parsed.RootDirectory.DataLength);
     }
 
     [Fact]
@@ -532,41 +660,48 @@ public class DiskImageProbingTests : IDisposable
         }
     }
 
-    private sealed class FakeDiscReader(Dictionary<uint, byte[]>? sectors = null) : IDiscReader
+    private sealed class FakeDiscReader(Dictionary<uint, byte[]>? sectors = null, uint frameCount = 0) : IDiscReader
     {
         private readonly Dictionary<uint, byte[]> _sectors = sectors ?? [];
-        private uint _currentLba;
-        private int _positionInSector;
+
+        private readonly DiscTrack[] _tracks =
+        [
+            new DiscTrack
+            {
+                TrackNumber = 1,
+                SessionNumber = 1,
+                Mode = TrackMode.Mode1,
+                StartLba = 0,
+                FrameCount = frameCount,
+                ByteLength = (long)frameCount * 2048,
+                SectorSize = 2048,
+                SectorHeaderSize = 0,
+                UserDataSize = 2048
+            }
+        ];
 
         public int DisposeCount { get; private set; }
 
-        public bool Seek(uint lba)
+        public IReadOnlyList<DiscTrack> Tracks => _tracks;
+
+        public bool ReadSector(int trackIndex, uint relativeLba, Span<byte> buffer)
         {
-            _currentLba = lba;
-            _positionInSector = 0;
-            return true;
+            return trackIndex == 0 && buffer.Length <= 2048 && ReadData(trackIndex, relativeLba, buffer);
         }
 
-        public bool SeekRelative(uint lba) => Seek(lba);
-
-        public bool Read(byte[] buffer)
+        public bool ReadData(int trackIndex, uint relativeLba, Span<byte> buffer)
         {
-            if (!_sectors.TryGetValue(_currentLba, out var data))
+            if (trackIndex != 0 || !_sectors.TryGetValue(relativeLba, out var data))
                 return false;
 
-            if (_positionInSector + buffer.Length > data.Length)
+            if (buffer.Length > data.Length)
                 return false;
 
-            data.AsSpan(_positionInSector, buffer.Length).CopyTo(buffer);
-            _positionInSector += buffer.Length;
+            data.AsSpan(0, buffer.Length).CopyTo(buffer);
             return true;
         }
 
         public List<string> GetAllTrackFiles() => ["fake.disc"];
-
-        public bool OpenFirstTrack(uint session = 1) => session == 1 && Seek(0);
-
-        public bool OpenNextTrack(uint session = 1) => false;
 
         public void Dispose()
         {
