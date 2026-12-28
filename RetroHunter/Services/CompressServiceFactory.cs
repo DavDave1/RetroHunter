@@ -4,7 +4,12 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Services;
 
-public class CompressServiceFactory(ILoggerFactory loggerFactory)
+public interface ICompressServiceFactory
+{
+    ICompressService CreateCompressService(RetroHunterSettings settings, Rom rom);
+}
+
+public class CompressServiceFactory(ILoggerFactory loggerFactory) : ICompressServiceFactory
 {
     public ICompressService CreateCompressService(RetroHunterSettings settings, Rom rom)
     {

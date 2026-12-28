@@ -29,11 +29,19 @@ public class RomSetGeneratorResult
     public int RemovedRoms;
 }
 
+public interface IRomSetGenerator
+{
+    Task<RomSetGeneratorResult> GenerateSet(IProgress<RomSetGeneratorProgress> progress,
+        CancellationToken cancellationToken);
+
+    Task GenerateFromPatchAsync(RomFile srcRomFile, Rom targetRom, string patchFile);
+}
+
 public class RomSetGenerator(
-    DbContext context,
+    IDbContext context,
     MatcherFactory matcherFactory,
     ISettingsManager settingsManager,
-    IRomStorageService? romStorageService = null)
+    IRomStorageService? romStorageService = null) : IRomSetGenerator
 {
     private readonly IRomStorageService _romStorageService = romStorageService ?? RomStorageService.Default;
 
