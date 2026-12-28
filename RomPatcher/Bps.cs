@@ -1,7 +1,10 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Hashing;
+using System.Runtime.CompilerServices;
 using System.Text;
+
+[assembly: InternalsVisibleTo("RetroHunter.Tests")]
 
 namespace RomPatcher;
 
@@ -14,6 +17,8 @@ public class Bps : IDisposable
 
     private readonly Stream _bps;
 
+    private readonly bool _leaveOpen;
+
     private readonly string _patchFile;
 
     private long _actionsStartPosition;
@@ -24,10 +29,11 @@ public class Bps : IDisposable
 
     private ulong _sourceSize;
 
-    private Bps(string patchFile)
+    private Bps(Stream patchStream, bool leaveOpen, string? patchName)
     {
-        _bps = File.OpenRead(patchFile);
-        _patchFile = patchFile;
+        _bps = patchStream;
+        _leaveOpen = leaveOpen;
+        _patchFile = patchName ?? "<stream>";
     }
 
     public uint SourceChecksum { get; private set; }
@@ -38,16 +44,31 @@ public class Bps : IDisposable
 
     public void Dispose()
     {
-        _bps.Dispose();
+        if (!_leaveOpen)
+            _bps.Dispose();
     }
 
-    public static async Task<Bps> Create(string patchFile)
+    public static Task<Bps> Create(string patchFile)
     {
-        var bps = new Bps(patchFile);
+        var stream = File.OpenRead(patchFile);
+        return Create(stream, leaveOpen: false, patchName: patchFile);
+    }
 
-        await bps.ParseHeader();
+    public static async Task<Bps> Create(Stream patchStream, bool leaveOpen = false, string? patchName = null)
+    {
+        ArgumentNullException.ThrowIfNull(patchStream);
 
-        return bps;
+        var bps = new Bps(patchStream, leaveOpen, patchName);
+        try
+        {
+            await bps.ParseHeader();
+            return bps;
+        }
+        catch
+        {
+            bps.Dispose();
+            throw;
+        }
     }
 
     public bool IsValid()
@@ -60,7 +81,7 @@ public class Bps : IDisposable
         SeekBegin();
     }
 
-    public async Task<IAction> Next()
+    internal async Task<IAction> Next()
     {
         var data = DecodeNumber();
         var commandId = data & 3;
@@ -213,18 +234,18 @@ public class Bps : IDisposable
     }
 }
 
-public interface IAction
+internal interface IAction
 {
     Task Apply(BpsStream src, BpsStream tgt);
 }
 
-public class BpsStream(Stream stream)
+internal class BpsStream(Stream stream)
 {
     public long RelativeOffset;
     public readonly Stream Stream = stream;
 }
 
-public class SourceReadAction(ulong length) : IAction
+internal class SourceReadAction(ulong length) : IAction
 {
     public async Task Apply(BpsStream src, BpsStream tgt)
     {
@@ -240,7 +261,7 @@ public class SourceReadAction(ulong length) : IAction
     }
 }
 
-public class TargetReadAction(byte[] data) : IAction
+internal class TargetReadAction(byte[] data) : IAction
 {
     public async Task Apply(BpsStream src, BpsStream tgt)
     {
@@ -248,7 +269,7 @@ public class TargetReadAction(byte[] data) : IAction
     }
 }
 
-public class SourceCopyAction(ulong length, long sourceOffset) : IAction
+internal class SourceCopyAction(ulong length, long sourceOffset) : IAction
 {
     public async Task Apply(BpsStream src, BpsStream tgt)
     {
@@ -264,7 +285,7 @@ public class SourceCopyAction(ulong length, long sourceOffset) : IAction
     }
 }
 
-public class TargetCopyAction(ulong length, long targetOffset) : IAction
+internal class TargetCopyAction(ulong length, long targetOffset) : IAction
 {
     private const int RepeatBufferSize = 8192;
 
