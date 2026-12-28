@@ -1,11 +1,11 @@
-﻿using DiskReader.Chd;
+using DiskReader.Chd;
 
 namespace DiskReader.IsoFS;
 
 public class RawIsoFileSystemProvider : IFileSystemProvider
 {
     private readonly IDiskDatakReader _reader;
-    private PrimaryVolume _primaryVolumeInfo;
+    private PrimaryVolume? _primaryVolumeInfo;
     private bool _pvdValid;
 
     public RawIsoFileSystemProvider(string filePath, DiskImage.ReadMode readMode)
@@ -19,7 +19,15 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
             _ => throw new NotSupportedException($"Extension {extension} is not supported by OperaFSReader")
         };
 
-        ReadPrimaryVolumeInfo();
+        try
+        {
+            ReadPrimaryVolumeInfo();
+        }
+        catch
+        {
+            _reader.Dispose();
+            throw;
+        }
     }
 
     public List<string> GetAllTrackFiles()
@@ -99,7 +107,7 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
 
     private DirectoryRecord? FindInCurrentVolume(string[] pathParts)
     {
-        var currentDir = _primaryVolumeInfo.RootDirectory;
+        var currentDir = _primaryVolumeInfo?.RootDirectory;
 
         foreach (var dir in pathParts)
             if (currentDir != null)

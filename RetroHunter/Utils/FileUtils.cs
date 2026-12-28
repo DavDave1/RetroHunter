@@ -10,10 +10,12 @@ public static class FileUtils
 {
     public static string UniquePath(string path)
     {
+        var basePath = path;
+        var candidate = basePath;
         var counter = 0;
-        while (Path.Exists(path)) path = $"{path} ({counter++})";
+        while (Path.Exists(candidate)) candidate = $"{basePath} ({counter++})";
 
-        return path;
+        return candidate;
     }
 
     public static string FindTool(params string[] toolNames)
@@ -43,12 +45,49 @@ public static class FileUtils
         if (!File.Exists(fileName) && !Directory.Exists(fileName)) throw new Exception($"File not found at {fileName}");
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            FileSystem.DeleteFile(
-                fileName,
-                UIOption.OnlyErrorDialogs,
-                RecycleOption.SendToRecycleBin);
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            Process.Start("osascript", $"-e 'tell application \"Finder\" to delete POSIX file \"{fileName}\"'");
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) Process.Start("gio", $"trash \"{fileName}\"");
+        {
+            if (Directory.Exists(fileName))
+                FileSystem.DeleteDirectory(
+                    fileName,
+                    UIOption.OnlyErrorDialogs,
+                    RecycleOption.SendToRecycleBin);
+            else
+                FileSystem.DeleteFile(
+                    fileName,
+                    UIOption.OnlyErrorDialogs,
+                    RecycleOption.SendToRecycleBin);
+            return;
+        }
+
+        var startInfo = new ProcessStartInfo { UseShellExecute = false };
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            startInfo.FileName = "osascript";
+            startInfo.ArgumentList.Add("-e");
+            startInfo.ArgumentList.Add("on run argv");
+            startInfo.ArgumentList.Add("-e");
+            startInfo.ArgumentList.Add("tell application \"Finder\" to delete POSIX file (item 1 of argv)");
+            startInfo.ArgumentList.Add("-e");
+            startInfo.ArgumentList.Add("end run");
+            startInfo.ArgumentList.Add("--");
+            startInfo.ArgumentList.Add(Path.GetFullPath(fileName));
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        {
+            startInfo.FileName = "gio";
+            startInfo.ArgumentList.Add("trash");
+            startInfo.ArgumentList.Add("--");
+            startInfo.ArgumentList.Add(fileName);
+        }
+        else
+        {
+            throw new PlatformNotSupportedException($"MoveToTrash is not supported on {RuntimeInformation.OSDescription}");
+        }
+
+        using var process = Process.Start(startInfo)
+                            ?? throw new Exception($"Failed to start {startInfo.FileName} to move {fileName} to trash");
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new Exception($"Failed to move {fileName} to trash ({startInfo.FileName} exited with code {process.ExitCode})");
     }
 }

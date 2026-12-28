@@ -63,127 +63,530 @@ public static class GameSystemData
         Uzebox = 80
     }
 
-    public static string Name(this GameSystemType type)
+    public enum CompressionKind
     {
-        return type switch
-        {
-            GameSystemType.GameBoy => "Game Boy",
-            GameSystemType.GameBoyColor => "Game Boy Color",
-            GameSystemType.GameBoyAdvance => "Game Boy Advance",
-            GameSystemType.Nes => "NES/Famicom",
-            GameSystemType.SuperNintendo => "SNES/Super Famicom",
-            GameSystemType.Nintendo64 => "Nintendo 64",
-            GameSystemType.GameCube => "Game Cube",
-            GameSystemType.Wii => "Wii",
-            GameSystemType.NintendoDS => "Nintendo DS",
-            GameSystemType.NintendoDSi => "Nintendo DSi",
-            GameSystemType.PokemonMini => "Pokemon Mini",
-            GameSystemType.VirtualBoy => "Virtual Boy",
-            GameSystemType.PlayStation => "PlayStation",
-            GameSystemType.PlayStation2 => "PlayStation 2",
-            GameSystemType.Psp => "PlayStation Portable",
-            GameSystemType.Atari2600 => "Atari 2600",
-            GameSystemType.Atari7800 => "Atari 7800",
-            GameSystemType.AtariJaguar => "Atari Jaguar",
-            GameSystemType.AtariJaguarCD => "Atari Jaguar CD",
-            GameSystemType.AtariLynx => "Atari Lynx",
-            GameSystemType.Sg1000 => "SG-1000",
-            GameSystemType.MasterSystem => "Master System",
-            GameSystemType.GameGear => "Game Gear",
-            GameSystemType.Genesis => "Genesis/Mega Drive",
-            GameSystemType.SegaCD => "Sega CD",
-            GameSystemType.Sega32x => "32X",
-            GameSystemType.Saturn => "Saturn",
-            GameSystemType.Dreamcast => "Dreamcast",
-            GameSystemType.PcEngine => "PC Engine/Turbografx-16",
-            GameSystemType.PcEngineCD => "PC Engine CD/Turbografx-CD",
-            GameSystemType.Pc8000 => "PC-8000/8800",
-            GameSystemType.PcFx => "PC-FX",
-            GameSystemType.NeoGeoCD => "Neo Geo CD",
-            GameSystemType.NeoGeoPocket => "Neo Geo Pocket",
-            GameSystemType.ThreeDo => "3DO Interactive Multiplayer",
-            GameSystemType.AmstradCPC => "Amstrad CPC",
-            GameSystemType.AppleII => "Apple II",
-            GameSystemType.Arcade => "Arcade",
-            GameSystemType.Arcadia2001 => "Arcadia 2001",
-            GameSystemType.Arduboy => "Arduboy",
-            GameSystemType.ColecoVision => "ColecoVision",
-            GameSystemType.ElektorTvGamesComputer => "Elektor TV Games Computer",
-            GameSystemType.FairchildChannelF => "Fairchild Channel F",
-            GameSystemType.Intellivision => "Intellivision",
-            GameSystemType.IntertonVC4000 => "Interton VC 4000",
-            GameSystemType.MagnavoxOdyssey2 => "Magnavox Odissey 2",
-            GameSystemType.MegaDuck => "Mega Duck",
-            GameSystemType.Msx => "MSX",
-            GameSystemType.Uzebox => "Uzebox",
-            GameSystemType.Vectrex => "Vectrex",
-            GameSystemType.Wasm4 => "WASM-4",
-            GameSystemType.Supervision => "Watara Supervision",
-            GameSystemType.WonderSwan => "WonderSwan",
-            _ => throw new Exception($"Unknown name for Game System {type}")
-        };
+        None = 0,
+        DolphinTool,
+        Chdman,
+        Zip
     }
 
-    public static string IconUrl(this GameSystemType type)
+    public sealed record GameSystemDescriptor(
+        string Name,
+        GameSystemCompany Company,
+        string IconUrl,
+        string RetroAchievementsFolderName,
+        string EmuDeckFolderName,
+        IReadOnlyList<string> Extensions,
+        long RomSizeLimit,
+        CompressionKind CompressionKind);
+
+    private static readonly Dictionary<GameSystemType, GameSystemDescriptor> SystemDescriptors = new()
     {
-        return type switch
-        {
-            GameSystemType.GameBoy => "",
-            GameSystemType.GameBoyColor => "",
-            GameSystemType.GameBoyAdvance => "avares://RetroHunter/Assets/GameSystem/Gameboy Advance.png",
-            GameSystemType.Nes => "avares://RetroHunter/Assets/GameSystem/Nintendo NES.png",
-            GameSystemType.SuperNintendo => "avares://RetroHunter/Assets/GameSystem/Nintendo SNES.png",
-            GameSystemType.Nintendo64 => "avares://RetroHunter/Assets/GameSystem/Nintendo 64.png",
-            GameSystemType.GameCube => "avares://RetroHunter/Assets/GameSystem/Nintendo Gamecube.png",
-            GameSystemType.Wii => "avares://RetroHunter/Assets/GameSystem/Nintendo Wii.png",
-            GameSystemType.NintendoDS => "avares://RetroHunter/Assets/GameSystem/Nintendo DS.png",
-            GameSystemType.NintendoDSi => "avares://RetroHunter/Assets/GameSystem/Nintendo DS.png",
-            GameSystemType.PokemonMini => "",
-            GameSystemType.VirtualBoy => "",
-            GameSystemType.PlayStation => "",
-            GameSystemType.PlayStation2 => "avares://RetroHunter/Assets/GameSystem/Sony Playstation 2.png",
-            GameSystemType.Psp => "avares://RetroHunter/Assets/GameSystem/Sony Playstation Portable.png",
-            GameSystemType.Atari2600 => "",
-            GameSystemType.Atari7800 => "",
-            GameSystemType.AtariJaguar => "",
-            GameSystemType.AtariJaguarCD => "",
-            GameSystemType.AtariLynx => "",
-            GameSystemType.Sg1000 => "",
-            GameSystemType.MasterSystem => "",
-            GameSystemType.GameGear => "",
-            GameSystemType.Genesis => "avares://RetroHunter/Assets/GameSystem/Sega Genesis.png",
-            GameSystemType.SegaCD => "",
-            GameSystemType.Sega32x => "",
-            GameSystemType.Saturn => "avares://RetroHunter/Assets/GameSystem/Sega Saturn.png",
-            GameSystemType.Dreamcast => "avares://RetroHunter/Assets/GameSystem/Sega Dreamcast.png",
-            GameSystemType.PcEngine => "",
-            GameSystemType.PcEngineCD => "",
-            GameSystemType.Pc8000 => "",
-            GameSystemType.PcFx => "",
-            GameSystemType.NeoGeoCD => "avares://RetroHunter/Assets/GameSystem/SNK Neo Geo.png",
-            GameSystemType.NeoGeoPocket => "",
-            GameSystemType.ThreeDo => "",
-            GameSystemType.AmstradCPC => "",
-            GameSystemType.AppleII => "",
-            GameSystemType.Arcade => "avares://RetroHunter/Assets/GameSystem/MAME.png",
-            GameSystemType.Arcadia2001 => "",
-            GameSystemType.Arduboy => "",
-            GameSystemType.ColecoVision => "",
-            GameSystemType.ElektorTvGamesComputer => "",
-            GameSystemType.FairchildChannelF => "",
-            GameSystemType.Intellivision => "",
-            GameSystemType.IntertonVC4000 => "",
-            GameSystemType.MagnavoxOdyssey2 => "",
-            GameSystemType.MegaDuck => "",
-            GameSystemType.Msx => "",
-            GameSystemType.Uzebox => "",
-            GameSystemType.Vectrex => "",
-            GameSystemType.Wasm4 => "",
-            GameSystemType.Supervision => "",
-            GameSystemType.WonderSwan => "",
-            _ => throw new Exception($"Unknown name for Game System {type}")
-        };
+        // Nintendo
+        [GameSystemType.GameBoy] = new(
+            "Game Boy",
+            GameSystemCompany.Nintendo,
+            "",
+            "Game Boy",
+            "gb",
+            [".gb"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.GameBoyColor] = new(
+            "Game Boy Color",
+            GameSystemCompany.Nintendo,
+            "",
+            "Game Boy Color",
+            "gbc",
+            [".gbc"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.GameBoyAdvance] = new(
+            "Game Boy Advance",
+            GameSystemCompany.Nintendo,
+            "avares://RetroHunter/Assets/GameSystem/Gameboy Advance.png",
+            "Game Boy Advance",
+            "gba",
+            [".gba"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Nes] = new(
+            "NES/Famicom",
+            GameSystemCompany.Nintendo,
+            "avares://RetroHunter/Assets/GameSystem/Nintendo NES.png",
+            "NES",
+            "nes",
+            [".nes", ".fds"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.SuperNintendo] = new(
+            "SNES/Super Famicom",
+            GameSystemCompany.Nintendo,
+            "avares://RetroHunter/Assets/GameSystem/Nintendo SNES.png",
+            "SNES",
+            "snes",
+            [".sfc", ".smc"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Nintendo64] = new(
+            "Nintendo 64",
+            GameSystemCompany.Nintendo,
+            "avares://RetroHunter/Assets/GameSystem/Nintendo 64.png",
+            "Nintendo 64",
+            "n64",
+            [".d64", ".ndd", ".n64", ".v64", ".z64"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.GameCube] = new(
+            "Game Cube",
+            GameSystemCompany.Nintendo,
+            "avares://RetroHunter/Assets/GameSystem/Nintendo Gamecube.png",
+            "Game Cube",
+            "gc",
+            [".iso", ".gcz", ".rvz"],
+            0,
+            CompressionKind.DolphinTool),
+        [GameSystemType.Wii] = new(
+            "Wii",
+            GameSystemCompany.Nintendo,
+            "avares://RetroHunter/Assets/GameSystem/Nintendo Wii.png",
+            "Wii",
+            "wii",
+            [".iso", ".gcz", ".rvz", ".wbfs"],
+            0,
+            CompressionKind.DolphinTool),
+        [GameSystemType.NintendoDS] = new(
+            "Nintendo DS",
+            GameSystemCompany.Nintendo,
+            "avares://RetroHunter/Assets/GameSystem/Nintendo DS.png",
+            "Nintendo DS",
+            "nds",
+            [".nds"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.NintendoDSi] = new(
+            "Nintendo DSi",
+            GameSystemCompany.Nintendo,
+            "avares://RetroHunter/Assets/GameSystem/Nintendo DS.png",
+            "Nintendo DSi",
+            "nds",
+            [".nds"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.PokemonMini] = new(
+            "Pokemon Mini",
+            GameSystemCompany.Nintendo,
+            "",
+            "Pokemon Mini",
+            "pokemini",
+            [".min"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.VirtualBoy] = new(
+            "Virtual Boy",
+            GameSystemCompany.Nintendo,
+            "",
+            "Virtual Boy",
+            "virtualboy",
+            [".vb", ".vboy"],
+            0,
+            CompressionKind.Zip),
+
+        // Sony
+        [GameSystemType.PlayStation] = new(
+            "PlayStation",
+            GameSystemCompany.Sony,
+            "",
+            "PlayStation",
+            "psx",
+            [".cue", ".iso", ".chd"],
+            0,
+            CompressionKind.Chdman),
+        [GameSystemType.PlayStation2] = new(
+            "PlayStation 2",
+            GameSystemCompany.Sony,
+            "avares://RetroHunter/Assets/GameSystem/Sony Playstation 2.png",
+            "PlayStation 2",
+            "ps2",
+            [".iso", ".chd"],
+            0,
+            CompressionKind.Chdman),
+        [GameSystemType.Psp] = new(
+            "PlayStation Portable",
+            GameSystemCompany.Sony,
+            "avares://RetroHunter/Assets/GameSystem/Sony Playstation Portable.png",
+            "PlayStation Portable",
+            "psp",
+            [".iso", ".chd"],
+            0,
+            CompressionKind.Chdman),
+
+        // Atari
+        [GameSystemType.Atari2600] = new(
+            "Atari 2600",
+            GameSystemCompany.Atari,
+            "",
+            "Atari 2600",
+            "atari2600",
+            [".a26"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Atari7800] = new(
+            "Atari 7800",
+            GameSystemCompany.Atari,
+            "",
+            "Atari 7800",
+            "atari7800",
+            [".a78"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.AtariJaguar] = new(
+            "Atari Jaguar",
+            GameSystemCompany.Atari,
+            "",
+            "Atari Jaguar",
+            "atarijaguar",
+            [".j64", ".rom"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.AtariJaguarCD] = new(
+            "Atari Jaguar CD",
+            GameSystemCompany.Atari,
+            "",
+            "Atari Jaguar CD",
+            "atarijaguarcd",
+            [".cue"],
+            0,
+            CompressionKind.Chdman),
+        [GameSystemType.AtariLynx] = new(
+            "Atari Lynx",
+            GameSystemCompany.Atari,
+            "",
+            "Atari Lynx",
+            "lynx",
+            [".lyx"],
+            0,
+            CompressionKind.Zip),
+
+        // Sega
+        [GameSystemType.Sg1000] = new(
+            "SG-1000",
+            GameSystemCompany.Sega,
+            "",
+            "SG-1000",
+            "sg-1000",
+            [".sg"],
+            0,
+            CompressionKind.None),
+        [GameSystemType.MasterSystem] = new(
+            "Master System",
+            GameSystemCompany.Sega,
+            "",
+            "Master System",
+            "mastersystem",
+            [".sms"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.GameGear] = new(
+            "Game Gear",
+            GameSystemCompany.Sega,
+            "",
+            "Game Gear",
+            "gamegear",
+            [".gg"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Genesis] = new(
+            "Genesis/Mega Drive",
+            GameSystemCompany.Sega,
+            "avares://RetroHunter/Assets/GameSystem/Sega Genesis.png",
+            "Genesis/Mega Drive",
+            "genesis",
+            [".md"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.SegaCD] = new(
+            "Sega CD",
+            GameSystemCompany.Sega,
+            "",
+            "Sega CD",
+            "segacd",
+            [".cue", ".chd"],
+            0,
+            CompressionKind.Chdman),
+        [GameSystemType.Sega32x] = new(
+            "32X",
+            GameSystemCompany.Sega,
+            "",
+            "32X",
+            "sega32x",
+            [".32x"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Saturn] = new(
+            "Saturn",
+            GameSystemCompany.Sega,
+            "avares://RetroHunter/Assets/GameSystem/Sega Saturn.png",
+            "Saturn",
+            "saturn",
+            [".cue", ".chd"],
+            0,
+            CompressionKind.Chdman),
+        [GameSystemType.Dreamcast] = new(
+            "Dreamcast",
+            GameSystemCompany.Sega,
+            "avares://RetroHunter/Assets/GameSystem/Sega Dreamcast.png",
+            "Dreamcast",
+            "dreamcast",
+            [".cue", ".chd"],
+            0,
+            CompressionKind.Chdman),
+
+        // NEC
+        [GameSystemType.PcEngine] = new(
+            "PC Engine/Turbografx-16",
+            GameSystemCompany.NEC,
+            "",
+            "PC Engine",
+            "pcengine",
+            [".pce"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.PcEngineCD] = new(
+            "PC Engine CD/Turbografx-CD",
+            GameSystemCompany.NEC,
+            "",
+            "PC Engine CD",
+            "pcenginecd",
+            [".cue"],
+            0,
+            CompressionKind.Chdman),
+        [GameSystemType.Pc8000] = new(
+            "PC-8000/8800",
+            GameSystemCompany.NEC,
+            "",
+            "PC-8000",
+            "pc88",
+            [".88d", ".cmt", ".d88", ".t88", ".u88"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.PcFx] = new(
+            "PC-FX",
+            GameSystemCompany.NEC,
+            "",
+            "PC-FX",
+            "pcfx",
+            [".cue"],
+            0,
+            CompressionKind.Chdman),
+
+        // SNK
+        [GameSystemType.NeoGeoCD] = new(
+            "Neo Geo CD",
+            GameSystemCompany.SNK,
+            "avares://RetroHunter/Assets/GameSystem/SNK Neo Geo.png",
+            "Neo Geo CD",
+            "neogeocd",
+            [".cue"],
+            0,
+            CompressionKind.Chdman),
+        [GameSystemType.NeoGeoPocket] = new(
+            "Neo Geo Pocket",
+            GameSystemCompany.SNK,
+            "",
+            "Neo Geo Pocket",
+            "ngp",
+            [".ngp", ".ngc"],
+            0,
+            CompressionKind.Zip),
+
+        // Other
+        [GameSystemType.ThreeDo] = new(
+            "3DO Interactive Multiplayer",
+            GameSystemCompany.Other,
+            "",
+            "3DO Interactive Multiplayer",
+            "3do",
+            [".cue"],
+            0,
+            CompressionKind.Chdman),
+        [GameSystemType.AmstradCPC] = new(
+            "Amstrad CPC",
+            GameSystemCompany.Other,
+            "",
+            "Amstrad CPC",
+            "amstradcpc",
+            [],
+            0,
+            CompressionKind.None),
+        [GameSystemType.AppleII] = new(
+            "Apple II",
+            GameSystemCompany.Other,
+            "",
+            "Apple II",
+            "apple2",
+            [".ar2", ".woz"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Arcade] = new(
+            "Arcade",
+            GameSystemCompany.Other,
+            "avares://RetroHunter/Assets/GameSystem/MAME.png",
+            "Arcade",
+            "fbneo",
+            [".zip"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Arcadia2001] = new(
+            "Arcadia 2001",
+            GameSystemCompany.Other,
+            "",
+            "Arcadia 2001",
+            "arcadia",
+            [".bin"],
+            65536,
+            CompressionKind.Zip),
+        [GameSystemType.Arduboy] = new(
+            "Arduboy",
+            GameSystemCompany.Other,
+            "",
+            "Arduboy",
+            "arduboy",
+            [".hex"],
+            0,
+            CompressionKind.None),
+        [GameSystemType.ColecoVision] = new(
+            "ColecoVision",
+            GameSystemCompany.Other,
+            "",
+            "ColecoVision",
+            "colecovision",
+            [".col"],
+            0,
+            CompressionKind.None),
+        [GameSystemType.ElektorTvGamesComputer] = new(
+            "Elektor TV Games Computer",
+            GameSystemCompany.Other,
+            "",
+            "Elektor TV Games Computer",
+            "tvgc",
+            [],
+            0,
+            CompressionKind.None),
+        [GameSystemType.FairchildChannelF] = new(
+            "Fairchild Channel F",
+            GameSystemCompany.Other,
+            "",
+            "Fairchild Channel F",
+            "channelf",
+            [".bin"],
+            65536,
+            CompressionKind.Zip),
+        [GameSystemType.Intellivision] = new(
+            "Intellivision",
+            GameSystemCompany.Other,
+            "",
+            "Intellivision",
+            "intellivision",
+            [".int"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.IntertonVC4000] = new(
+            "Interton VC 4000",
+            GameSystemCompany.Other,
+            "",
+            "Interton VC 4000",
+            "vc4000",
+            [".bin"],
+            65536,
+            CompressionKind.Zip),
+        [GameSystemType.MagnavoxOdyssey2] = new(
+            "Magnavox Odyssey 2",
+            GameSystemCompany.Other,
+            "",
+            "Magnavox Odyssey 2",
+            "odyssey2",
+            [".bin"],
+            8192,
+            CompressionKind.Zip),
+        [GameSystemType.MegaDuck] = new(
+            "Mega Duck",
+            GameSystemCompany.Other,
+            "",
+            "Mega Duck",
+            "megaduck",
+            [".bin"],
+            65536,
+            CompressionKind.Zip),
+        [GameSystemType.Msx] = new(
+            "MSX",
+            GameSystemCompany.Other,
+            "",
+            "MSX",
+            "msx",
+            [".rom"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Uzebox] = new(
+            "Uzebox",
+            GameSystemCompany.Other,
+            "",
+            "Uzebox",
+            "uzebox",
+            [],
+            0,
+            CompressionKind.None),
+        [GameSystemType.Vectrex] = new(
+            "Vectrex",
+            GameSystemCompany.Other,
+            "",
+            "Vectrex",
+            "vectrex",
+            [".vec"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.Wasm4] = new(
+            "WASM-4",
+            GameSystemCompany.Other,
+            "",
+            "WASM-4",
+            "wasm4",
+            [],
+            0,
+            CompressionKind.None),
+        [GameSystemType.Supervision] = new(
+            "Watara Supervision",
+            GameSystemCompany.Other,
+            "",
+            "Watara Supervision",
+            "supervision",
+            [".sv"],
+            0,
+            CompressionKind.Zip),
+        [GameSystemType.WonderSwan] = new(
+            "WonderSwan",
+            GameSystemCompany.Other,
+            "",
+            "WonderSwan",
+            "wonderswan",
+            [".ws", ".wsc"],
+            0,
+            CompressionKind.Zip)
+    };
+
+    public static IReadOnlyDictionary<GameSystemType, GameSystemDescriptor> Descriptors => SystemDescriptors;
+
+    public static GameSystemDescriptor Descriptor(this GameSystemType type)
+    {
+        return SystemDescriptors.TryGetValue(type, out var descriptor)
+            ? descriptor
+            : throw new ArgumentOutOfRangeException(nameof(type), type, $"Unknown Game System {type}");
     }
+
+    public static string Name(this GameSystemType type) => Descriptor(type).Name;
+
+    public static string IconUrl(this GameSystemType type) => Descriptor(type).IconUrl;
 
     public static string IconUrl(this GameSystemCompany company)
     {
@@ -200,199 +603,23 @@ public static class GameSystemData
         };
     }
 
-    public static GameSystemCompany Company(this GameSystemType type)
-    {
-        return type switch
-        {
-            GameSystemType.GameBoy or
-                GameSystemType.GameBoyColor or
-                GameSystemType.GameBoyAdvance or
-                GameSystemType.Nes or
-                GameSystemType.SuperNintendo or
-                GameSystemType.Nintendo64 or
-                GameSystemType.GameCube or
-                GameSystemType.Wii or
-                GameSystemType.NintendoDS or
-                GameSystemType.NintendoDSi or
-                GameSystemType.PokemonMini or
-                GameSystemType.VirtualBoy
-                => GameSystemCompany.Nintendo,
-            GameSystemType.PlayStation or
-                GameSystemType.PlayStation2 or
-                GameSystemType.Psp
-                => GameSystemCompany.Sony,
-            GameSystemType.Atari2600 or
-                GameSystemType.Atari7800 or
-                GameSystemType.AtariJaguar or
-                GameSystemType.AtariJaguarCD or
-                GameSystemType.AtariLynx
-                => GameSystemCompany.Atari,
-            GameSystemType.Sg1000 or
-                GameSystemType.MasterSystem or
-                GameSystemType.GameGear or
-                GameSystemType.Genesis or
-                GameSystemType.SegaCD or
-                GameSystemType.Sega32x or
-                GameSystemType.Saturn or
-                GameSystemType.Dreamcast
-                => GameSystemCompany.Sega,
-            GameSystemType.PcEngine or
-                GameSystemType.PcEngineCD or
-                GameSystemType.Pc8000 or
-                GameSystemType.PcFx
-                => GameSystemCompany.NEC,
-            GameSystemType.NeoGeoCD or
-                GameSystemType.NeoGeoPocket
-                => GameSystemCompany.SNK,
-            _ => GameSystemCompany.Other
-        };
-    }
+    public static GameSystemCompany Company(this GameSystemType type) => Descriptor(type).Company;
 
     public static string FolderName(this GameSystemType type, DirStructureStyle style)
     {
         return style switch
         {
-            DirStructureStyle.Retroachievements => type switch
-            {
-                GameSystemType.SuperNintendo => "SNES",
-                GameSystemType.Nes => "NES",
-                GameSystemType.PcEngine => "PC Engine",
-                GameSystemType.PcEngineCD => "PC Engine CD",
-                GameSystemType.Pc8000 => "PC-8000",
-                _ => type.Name()
-            },
-            DirStructureStyle.EmuDeck => type switch
-            {
-                GameSystemType.GameBoy => "gb",
-                GameSystemType.GameBoyColor => "gbc",
-                GameSystemType.GameBoyAdvance => "gba",
-                GameSystemType.Nes => "nes",
-                GameSystemType.SuperNintendo => "snes",
-                GameSystemType.Nintendo64 => "n64",
-                GameSystemType.GameCube => "gc",
-                GameSystemType.Wii => "wii",
-                GameSystemType.NintendoDS => "nds",
-                GameSystemType.NintendoDSi => "nds",
-                GameSystemType.PokemonMini => "pokemini",
-                GameSystemType.VirtualBoy => "virtualboy",
-                GameSystemType.PlayStation => "psx",
-                GameSystemType.PlayStation2 => "ps2",
-                GameSystemType.Psp => "psp",
-                GameSystemType.Atari2600 => "atari2600",
-                GameSystemType.Atari7800 => "atari7800",
-                GameSystemType.AtariJaguar => "atarijaguar",
-                GameSystemType.AtariJaguarCD => "atarijaguarcd",
-                GameSystemType.AtariLynx => "lynx",
-                GameSystemType.Sg1000 => "sg-1000",
-                GameSystemType.MasterSystem => "masyersystem",
-                GameSystemType.GameGear => "gamegear",
-                GameSystemType.Genesis => "genesis",
-                GameSystemType.SegaCD => "Segacd",
-                GameSystemType.Sega32x => "sega32x",
-                GameSystemType.Saturn => "saturn",
-                GameSystemType.Dreamcast => "dreamcast",
-                GameSystemType.PcEngine => "pcengine",
-                GameSystemType.PcEngineCD => "pcenginecd",
-                GameSystemType.Pc8000 => "pc88",
-                GameSystemType.PcFx => "pcfx",
-                GameSystemType.NeoGeoCD => "neogeocd",
-                GameSystemType.NeoGeoPocket => "ngp",
-                GameSystemType.ThreeDo => "3do",
-                GameSystemType.AmstradCPC => "amstradcpc",
-                GameSystemType.AppleII => "apple2",
-                GameSystemType.Arcade => "fbneo",
-                GameSystemType.Arcadia2001 => "arcadia",
-                GameSystemType.Arduboy => "arduboy",
-                GameSystemType.ColecoVision => "colecovision",
-                GameSystemType.ElektorTvGamesComputer => "tvgc",
-                GameSystemType.FairchildChannelF => "channelf",
-                GameSystemType.Intellivision => "intellivision",
-                GameSystemType.IntertonVC4000 => "vc4000",
-                GameSystemType.MagnavoxOdyssey2 => "odyssey2",
-                GameSystemType.MegaDuck => "megaduck",
-                GameSystemType.Msx => "msx",
-                GameSystemType.Uzebox => "uzebox",
-                GameSystemType.Vectrex => "vectrex",
-                GameSystemType.Wasm4 => "wasm4j",
-                GameSystemType.Supervision => "supervision",
-                GameSystemType.WonderSwan => "wonderswan",
-                _ => throw new Exception("Unknown emudeck folder name for {type}")
-            },
-            _ => throw new Exception("Unknown dir structure style")
+            DirStructureStyle.Retroachievements => Descriptor(type).RetroAchievementsFolderName,
+            DirStructureStyle.EmuDeck => SystemDescriptors.TryGetValue(type, out var descriptor)
+                ? descriptor.EmuDeckFolderName
+                : throw new Exception($"Unknown emudeck folder name for {type}"),
+            _ => throw new Exception($"Unknown dir structure style {style}")
         };
     }
 
-    public static List<string> Extensions(this GameSystemType type)
-    {
-        return type switch
-        {
-            GameSystemType.GameBoy => [".gb"],
-            GameSystemType.GameBoyColor => [".gbc"],
-            GameSystemType.GameBoyAdvance => [".gba"],
-            GameSystemType.Nes => [".nes", ".fds"],
-            GameSystemType.SuperNintendo => [".sfc", ".smc"],
-            GameSystemType.Nintendo64 => [".d64", ".ndd", ".n64", ".v64", ".z64"],
-            GameSystemType.GameCube => [".iso", ".gcz", ".rvz"],
-            GameSystemType.Wii => [".iso", ".gcz", ".rvz", ".wbfs"],
-            GameSystemType.NintendoDS or
-                GameSystemType.NintendoDSi => [".nds"],
-            GameSystemType.PokemonMini => [".min"],
-            GameSystemType.VirtualBoy => [".vb", ".vboy"],
-            GameSystemType.PlayStation => [".cue", ".iso", ".chd"],
-            GameSystemType.PlayStation2 => [".iso", ".chd"],
-            GameSystemType.Psp => [".iso", ".chd"],
-            GameSystemType.Atari2600 => [".a26"],
-            GameSystemType.Atari7800 => [".a78"],
-            GameSystemType.AtariJaguar => [".j64", ".rom"],
-            GameSystemType.AtariJaguarCD => [".cue"],
-            GameSystemType.AtariLynx => [".lyx"],
-            GameSystemType.Sg1000 => [".sg"],
-            GameSystemType.MasterSystem => [".sms"],
-            GameSystemType.GameGear => [".gg"],
-            GameSystemType.Genesis => [".md"],
-            GameSystemType.SegaCD => [".cue", ".chd"],
-            GameSystemType.Sega32x => [".32x"],
-            GameSystemType.Saturn => [".cue", ".chd"],
-            GameSystemType.Dreamcast => [".cue", ".chd"],
-            GameSystemType.PcEngine => [".pce"],
-            GameSystemType.PcEngineCD => [".cue"],
-            GameSystemType.Pc8000 => [".88d", ".cmt", ".d88", ".t88", ".u88"],
-            GameSystemType.PcFx => [".cue"],
-            GameSystemType.NeoGeoCD => [".cue"],
-            GameSystemType.NeoGeoPocket => [".ngp", ".ngc"],
-            GameSystemType.ThreeDo => [".cue"],
-            GameSystemType.AmstradCPC => [],
-            GameSystemType.AppleII => [".ar2", ".woz"],
-            GameSystemType.Arcade => [".zip"],
-            GameSystemType.Arcadia2001 => [".bin"],
-            GameSystemType.Arduboy => [".hex"],
-            GameSystemType.ColecoVision => [".col"],
-            GameSystemType.ElektorTvGamesComputer => [],
-            GameSystemType.FairchildChannelF => [".bin"],
-            GameSystemType.Intellivision => [".int"],
-            GameSystemType.IntertonVC4000 => [".bin"],
-            GameSystemType.MagnavoxOdyssey2 => [".bin"],
-            GameSystemType.MegaDuck => [".bin"],
-            GameSystemType.Msx => [".rom"],
-            GameSystemType.Uzebox => [],
-            GameSystemType.Vectrex => [".vec"],
-            GameSystemType.Wasm4 => [],
-            GameSystemType.Supervision => [".sv"],
-            GameSystemType.WonderSwan => [".ws", ".wsc"],
-            _ => throw new Exception($"Unknown extensions for Game System {type}")
-        };
-    }
+    public static List<string> Extensions(this GameSystemType type) => [.. Descriptor(type).Extensions];
 
-    public static long RomSizeLimit(this GameSystemType type)
-    {
-        return type switch
-        {
-            GameSystemType.MagnavoxOdyssey2 => 8192,
-            GameSystemType.FairchildChannelF or
-                GameSystemType.IntertonVC4000 or
-                GameSystemType.Arcadia2001 or
-                GameSystemType.MegaDuck => 65536,
-            _ => 0
-        };
-    }
+    public static long RomSizeLimit(this GameSystemType type) => Descriptor(type).RomSizeLimit;
+
+    public static CompressionKind GetCompressionKind(this GameSystemType type) => Descriptor(type).CompressionKind;
 }

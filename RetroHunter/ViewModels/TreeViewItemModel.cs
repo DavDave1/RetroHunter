@@ -1,6 +1,10 @@
-﻿using System;
+using System;
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RetroHunter.Utils;
 
@@ -8,6 +12,8 @@ namespace RetroHunter.ViewModels;
 
 public partial class TreeViewItemModel : ViewModelBase
 {
+    private static readonly ConcurrentDictionary<string, Bitmap> ResourceBitmapCache = new();
+
     [ObservableProperty] private ObservableCollection<TreeViewItemModel> _children = [];
 
     [ObservableProperty] private bool _isChecked = true;
@@ -16,12 +22,43 @@ public partial class TreeViewItemModel : ViewModelBase
 
     public virtual string IconSrc => "";
 
-    public Bitmap? Icon => HasIcon ? ImageHelper.LoadFromResource(new Uri(IconSrc)) : null;
+    public Bitmap? Icon => HasIcon ? GetCachedResourceBitmap(IconSrc) : null;
 
     public bool HasIcon => IconSrc != string.Empty;
 
     protected virtual bool CanShowDetails => false;
     protected virtual bool CanCompress => false;
+
+    internal static Bitmap? GetCachedResourceBitmap(string resourceUri)
+    {
+        if (Application.Current == null)
+            return null;
+
+        return ResourceBitmapCache.GetOrAdd(resourceUri,
+            static uri => ImageHelper.LoadFromResource(new Uri(uri)));
+    }
+
+    internal static void RunOnUIThread(Action action)
+    {
+        if (Application.Current == null || Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        Dispatcher.UIThread.Post(action);
+    }
+
+    internal static Task RunOnUIThreadAsync(Action action)
+    {
+        if (Application.Current == null || Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        return Dispatcher.UIThread.InvokeAsync(action).GetTask();
+    }
 
     partial void OnIsCheckedChanged(bool value)
     {

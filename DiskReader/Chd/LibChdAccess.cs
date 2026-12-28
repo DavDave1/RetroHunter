@@ -57,14 +57,7 @@ internal static partial class LibChdAccess
             if (result == 0)
             {
                 var header = GetHeader(chd_file);
-                return new Track
-                {
-                    TrackNr = 0,
-                    TrackType = ETrackType.Mode1,
-                    TrackSize = (int)(header.hunkbytes * header.totalhunks),
-                    SectorSize = (int)header.hunkbytes,
-                    SessionNr = 1
-                };
+                return CreateDvdTrack(header.hunkbytes, header.totalhunks);
             }
         }
 
@@ -82,6 +75,18 @@ internal static partial class LibChdAccess
         };
     }
 
+
+    internal static Track CreateDvdTrack(uint hunkBytes, uint totalHunks)
+    {
+        return new Track
+        {
+            TrackNr = 0,
+            TrackType = ETrackType.Mode1,
+            TrackSize = (long)hunkBytes * totalHunks,
+            SectorSize = (int)hunkBytes,
+            SessionNr = 1
+        };
+    }
 
     private static ETrackType TypeStringToTrackMode(string type)
     {

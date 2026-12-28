@@ -18,9 +18,17 @@ public class OperaFileSystemProvider : IFileSystemProvider
             _ => throw new NotSupportedException($"Extension {extension} is not supported by OperaFSReader")
         };
 
-        var volHeaderBuffer = GetVolumeHeader();
+        try
+        {
+            var volHeaderBuffer = GetVolumeHeader();
 
-        _volumeHeader = new VolumeHeaderInfo(volHeaderBuffer);
+            _volumeHeader = new VolumeHeaderInfo(volHeaderBuffer);
+        }
+        catch
+        {
+            _reader.Dispose();
+            throw;
+        }
     }
 
     public List<string> GetAllTrackFiles()

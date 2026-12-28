@@ -1,4 +1,4 @@
-﻿using DiscUtils.Iso9660;
+using DiscUtils.Iso9660;
 
 namespace DiskReader.IsoFS;
 
@@ -8,12 +8,21 @@ public class IsoImageFileSystemProvider : IFileSystemProvider
 
     private readonly string _isoFileName;
     private readonly FileStream _isoStream;
+    private bool _disposed;
 
     public IsoImageFileSystemProvider(string filePath)
     {
         _isoFileName = filePath;
         _isoStream = File.OpenRead(_isoFileName);
-        _cdReader = new CDReader(_isoStream, true);
+        try
+        {
+            _cdReader = new CDReader(_isoStream, true);
+        }
+        catch
+        {
+            _isoStream.Dispose();
+            throw;
+        }
     }
 
     public List<string> GetAllTrackFiles()
@@ -25,7 +34,7 @@ public class IsoImageFileSystemProvider : IFileSystemProvider
     {
         try
         {
-            var fileStream = _cdReader.OpenFile(fileName, FileMode.Open);
+            using var fileStream = _cdReader.OpenFile(fileName, FileMode.Open);
 
             var buffer = new byte[fileStream.Length];
             fileStream.ReadExactly(buffer);
@@ -50,7 +59,16 @@ public class IsoImageFileSystemProvider : IFileSystemProvider
 
     public void Dispose()
     {
-        _isoStream.Dispose();
-        _cdReader.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+
+        try
+        {
+            _cdReader.Dispose();
+        }
+        finally
+        {
+            _isoStream.Dispose();
+        }
     }
 }
