@@ -1,17 +1,20 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace DiskReader.OperaFS;
 
 public class VolumeHeaderInfo
 {
+    public const int HeaderSize = 132;
+
     private static readonly byte[] VOLUME_HEADER_IDENTIFIER = [0x01, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x01];
 
 
     public VolumeHeaderInfo(byte[] data)
     {
-        if (data.Length != 132) throw new ArgumentException("Invalid volume header size");
+        if (data.Length != HeaderSize) throw new ArgumentException("Invalid volume header size");
 
-        if (!data[..VOLUME_HEADER_IDENTIFIER.Length].SequenceEqual(VOLUME_HEADER_IDENTIFIER))
+        if (!HasValidIdentifier(data))
             throw new UnsupportedFormatException("Invalid volume header identifier");
 
         Comment = Encoding.UTF8.GetString(data.AsSpan()[8..40]).Replace("\0", "");
@@ -23,6 +26,24 @@ public class VolumeHeaderInfo
         RootDirectoryBlockSize = BitConverter.ToUInt32(data[92..96].Reverse().ToArray());
         RootDirectoryCopiesCount = BitConverter.ToUInt32(data[96..100].Reverse().ToArray());
         RootDirectoryFirstCopyLocation = BitConverter.ToUInt32(data[100..104].Reverse().ToArray());
+    }
+
+    public static bool HasValidIdentifier(ReadOnlySpan<byte> data)
+    {
+        return data.Length >= VOLUME_HEADER_IDENTIFIER.Length &&
+               data[..VOLUME_HEADER_IDENTIFIER.Length].SequenceEqual(VOLUME_HEADER_IDENTIFIER);
+    }
+
+    public static bool TryParse(byte[] data, [NotNullWhen(true)] out VolumeHeaderInfo? volumeHeader)
+    {
+        if (data.Length != HeaderSize || !HasValidIdentifier(data))
+        {
+            volumeHeader = null;
+            return false;
+        }
+
+        volumeHeader = new VolumeHeaderInfo(data);
+        return true;
     }
 
     public string Comment { get; private set; }
@@ -39,7 +60,7 @@ public class VolumeHeaderInfo
 
 public class OperaFsDirectory
 {
-    public OperaFsDirectory(IDiskDatakReader reader, uint currentSector)
+    public OperaFsDirectory(IDiscReader reader, uint currentSector)
     {
         var headerBuffer = new byte[20];
         reader.Read(headerBuffer);
@@ -118,7 +139,7 @@ public class OperaFsEntry(byte[] data)
     }
 
 
-    public OperaFsDirectory AsDirectory(IDiskDatakReader reader)
+    public OperaFsDirectory AsDirectory(IDiscReader reader)
     {
         if (!IsDir()) throw new InvalidOperationException("Entry is not a directory");
 

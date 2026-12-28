@@ -1,86 +1,78 @@
-using DiskReader.Chd;
+using System.Diagnostics.CodeAnalysis;
 
 namespace DiskReader.OperaFS;
 
-public class OperaFileSystemProvider : IFileSystemProvider
+public class OperaFileSystemProvider : IFileSystem
 {
-    private readonly IDiskDatakReader _reader;
-    private readonly VolumeHeaderInfo? _volumeHeader;
+    private readonly IDiscReader _reader;
+    private readonly VolumeHeaderInfo _volumeHeader;
 
-    public OperaFileSystemProvider(string filePath, DiskImage.ReadMode readMode)
+    public OperaFileSystemProvider(IDiscReader reader)
     {
-        var extension = Path.GetExtension(filePath).ToLowerInvariant();
+        ArgumentNullException.ThrowIfNull(reader);
 
-        _reader = extension switch
-        {
-            ".cue" => new BinCueDataReader(filePath, readMode),
-            ".chd" => new ChdDataReader(filePath, readMode),
-            _ => throw new NotSupportedException($"Extension {extension} is not supported by OperaFSReader")
-        };
+        _reader = reader;
 
-        try
-        {
-            var volHeaderBuffer = GetVolumeHeader();
+        if (!reader.OpenFirstTrack() || !TryReadVolumeHeader(reader, out var volumeHeader))
+            throw new UnsupportedFormatException("Invalid OperaFS volume header identifier.");
 
-            _volumeHeader = new VolumeHeaderInfo(volHeaderBuffer);
-        }
-        catch
-        {
-            _reader.Dispose();
-            throw;
-        }
+        _volumeHeader = volumeHeader;
     }
 
-    public List<string> GetAllTrackFiles()
+    private OperaFileSystemProvider(IDiscReader reader, VolumeHeaderInfo volumeHeader)
     {
-        return _reader?.GetAllTrackFiles() ?? [];
+        _reader = reader;
+        _volumeHeader = volumeHeader;
+    }
+
+    public static OperaFileSystemProvider? TryCreate(IDiscReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+
+        if (!reader.OpenFirstTrack())
+            return null;
+
+        return TryReadVolumeHeader(reader, out var volumeHeader)
+            ? new OperaFileSystemProvider(reader, volumeHeader)
+            : null;
     }
 
     public byte[]? ReadFile(string filename)
     {
-        var record = GetFile(filename);
+        if (string.IsNullOrEmpty(filename)) return null;
 
+        var record = GetFile(filename);
         if (record == null) return null;
 
-        _reader.Seek(record.Offset);
+        if (!_reader.Seek(record.Offset)) return null;
 
         var buffer = new byte[record.ByteCount];
-
-        if (!_reader.Read(buffer)) return null;
-
-        return buffer;
+        return _reader.Read(buffer) ? buffer : null;
     }
 
     public byte[] GetVolumeHeader()
     {
+        _reader.OpenFirstTrack();
         _reader.SeekRelative(0);
 
-        var volHeader = new byte[132];
+        var volHeader = new byte[VolumeHeaderInfo.HeaderSize];
         _reader.Read(volHeader);
 
         return volHeader;
     }
 
-    public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
-    {
-        throw new NotImplementedException();
-    }
-
-    public void Dispose()
-    {
-        _reader.Dispose();
-    }
-
     private OperaFsEntry? GetFile(string filename)
     {
-        if (_reader == null || _volumeHeader == null) return null;
+        var pathParts = filename.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (pathParts.Length == 0) return null;
 
-        _reader.Seek(_volumeHeader.RootDirectoryFirstCopyLocation);
+        if (!_reader.Seek(_volumeHeader.RootDirectoryFirstCopyLocation))
+            return null;
 
         var currentDir = new OperaFsDirectory(_reader, _volumeHeader.RootDirectoryFirstCopyLocation);
 
         OperaFsEntry? currentEntry = null;
-        foreach (var dir in filename.Split("/"))
+        foreach (var dir in pathParts)
         {
             currentEntry = currentDir.Entries.FirstOrDefault(e => e.FileName == dir);
 
@@ -90,5 +82,19 @@ public class OperaFileSystemProvider : IFileSystemProvider
         }
 
         return currentEntry;
+    }
+
+    private static bool TryReadVolumeHeader(IDiscReader reader, [NotNullWhen(true)] out VolumeHeaderInfo? volumeHeader)
+    {
+        volumeHeader = null;
+
+        if (!reader.SeekRelative(0))
+            return false;
+
+        var volHeader = new byte[VolumeHeaderInfo.HeaderSize];
+        if (!reader.Read(volHeader))
+            return false;
+
+        return VolumeHeaderInfo.TryParse(volHeader, out volumeHeader);
     }
 }

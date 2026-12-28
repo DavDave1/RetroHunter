@@ -1,104 +1,89 @@
-using DiskReader.Chd;
+using System.Diagnostics.CodeAnalysis;
 
 namespace DiskReader.IsoFS;
 
-public class RawIsoFileSystemProvider : IFileSystemProvider
+public class RawIsoFileSystemProvider : IFileSystem
 {
-    private readonly IDiskDatakReader _reader;
-    private PrimaryVolume? _primaryVolumeInfo;
-    private bool _pvdValid;
+    private readonly IDiscReader _reader;
+    private PrimaryVolume _primaryVolumeInfo;
 
-    public RawIsoFileSystemProvider(string filePath, DiskImage.ReadMode readMode)
+    public RawIsoFileSystemProvider(IDiscReader reader)
     {
-        var extension = Path.GetExtension(filePath).ToLowerInvariant();
+        ArgumentNullException.ThrowIfNull(reader);
 
-        _reader = extension switch
-        {
-            ".cue" => new BinCueDataReader(filePath, readMode),
-            ".chd" => new ChdDataReader(filePath, readMode),
-            _ => throw new NotSupportedException($"Extension {extension} is not supported by OperaFSReader")
-        };
+        _reader = reader;
 
-        try
-        {
-            ReadPrimaryVolumeInfo();
-        }
-        catch
-        {
-            _reader.Dispose();
-            throw;
-        }
+        if (!reader.OpenFirstTrack() || !TryReadPrimaryVolumeInfo(reader, out var primaryVolumeInfo))
+            throw new UnsupportedFormatException("No primary volume info found.");
+
+        _primaryVolumeInfo = primaryVolumeInfo;
     }
 
-    public List<string> GetAllTrackFiles()
+    private RawIsoFileSystemProvider(IDiscReader reader, PrimaryVolume primaryVolumeInfo)
     {
-        return _reader?.GetAllTrackFiles() ?? [];
+        _reader = reader;
+        _primaryVolumeInfo = primaryVolumeInfo;
+    }
+
+    public static RawIsoFileSystemProvider? TryCreate(IDiscReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+
+        if (!reader.OpenFirstTrack())
+            return null;
+
+        return TryReadPrimaryVolumeInfo(reader, out var primaryVolumeInfo)
+            ? new RawIsoFileSystemProvider(reader, primaryVolumeInfo)
+            : null;
     }
 
     public byte[]? ReadFile(string filename)
     {
-        var record = GetDirectory(filename);
+        if (string.IsNullOrEmpty(filename)) return null;
 
+        var record = GetDirectory(filename);
         if (record == null) return null;
 
         if (!_reader.Seek(record.Location)) return null;
 
-
         var buffer = new byte[record.DataLength];
-
-        if (!_reader.Read(buffer)) return null;
-
-        return buffer;
+        return _reader.Read(buffer) ? buffer : null;
     }
 
     public byte[] GetVolumeHeader()
     {
+        _reader.OpenFirstTrack();
         _reader.SeekRelative(0);
 
-        var volHeader = new byte[2048];
+        var volHeader = new byte[IsoDiscReader.SectorSize];
         _reader.Read(volHeader);
 
         return volHeader;
     }
 
-    public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
-    {
-        _pvdValid = false;
-        _reader.OpenFirstTrack(session);
-
-        var currTrack = 0;
-        while (currTrack < track)
-            if (_reader.OpenNextTrack(session))
-                currTrack++;
-            else
-                return false;
-
-        return _reader.SeekRelative(sector) && _reader.Read(buffer);
-    }
-
-    public void Dispose()
-    {
-        _reader.Dispose();
-    }
-
     private DirectoryRecord? GetDirectory(string filename)
     {
-        if (!_pvdValid)
+        var pathParts = filename.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (pathParts.Length == 0) return null;
+
+        if (!_reader.OpenFirstTrack()) return null;
+
+        if (TryReadPrimaryVolumeInfo(_reader, out var primaryVolumeInfo))
         {
-            _reader.OpenFirstTrack();
-            ReadPrimaryVolumeInfo();
+            _primaryVolumeInfo = primaryVolumeInfo;
+
+            var currentDir = FindInCurrentVolume(pathParts);
+            if (currentDir != null) return currentDir;
         }
-
-        var pathParts = filename.Split('/');
-
-        var currentDir = FindInCurrentVolume(pathParts);
-        if (currentDir != null) return currentDir;
 
         while (_reader.OpenNextTrack())
         {
-            ReadPrimaryVolumeInfo();
+            if (!TryReadPrimaryVolumeInfo(_reader, out primaryVolumeInfo))
+                continue;
 
-            currentDir = FindInCurrentVolume(pathParts);
+            _primaryVolumeInfo = primaryVolumeInfo;
+
+            var currentDir = FindInCurrentVolume(pathParts);
             if (currentDir != null) return currentDir;
         }
 
@@ -107,31 +92,40 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
 
     private DirectoryRecord? FindInCurrentVolume(string[] pathParts)
     {
-        var currentDir = _primaryVolumeInfo?.RootDirectory;
+        DirectoryRecord? currentDir = _primaryVolumeInfo.RootDirectory;
 
         foreach (var dir in pathParts)
-            if (currentDir != null)
-                currentDir = GetChild(currentDir, dir);
+        {
+            if (currentDir == null) return null;
+            currentDir = GetChild(currentDir, dir);
+        }
 
         return currentDir;
     }
 
     public List<DirectoryRecord> GetChildren(DirectoryRecord parent)
     {
-        _reader.Seek(parent.Location);
+        List<DirectoryRecord> children = [];
+        if (!_reader.Seek(parent.Location)) return children;
 
         var data = new byte[parent.DataLength];
-
-        _reader.Read(data);
+        if (!_reader.Read(data)) return children;
 
         var dataOffset = 0;
-        List<DirectoryRecord> children = [];
         while (dataOffset < data.Length)
         {
-            var record = new DirectoryRecord(data.AsSpan(dataOffset));
+            var recordLength = data[dataOffset];
+            if (recordLength == 0)
+            {
+                var nextSectorOffset = (dataOffset / IsoDiscReader.SectorSize + 1) * IsoDiscReader.SectorSize;
+                if (nextSectorOffset >= data.Length) break;
+                dataOffset = nextSectorOffset;
+                continue;
+            }
 
-            if (record.RecordLength == 0) break;
+            if (dataOffset + recordLength > data.Length) break;
 
+            var record = new DirectoryRecord(data.AsSpan(dataOffset, recordLength));
             children.Add(record);
 
             dataOffset += record.RecordLength;
@@ -142,20 +136,27 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
 
     public DirectoryRecord? GetChild(DirectoryRecord parent, string childName)
     {
-        _reader.Seek(parent.Location);
+        if (!_reader.Seek(parent.Location)) return null;
 
         var data = new byte[parent.DataLength];
-
-        _reader.Read(data);
+        if (!_reader.Read(data)) return null;
 
         var dataOffset = 0;
         while (dataOffset < data.Length)
         {
-            var record = new DirectoryRecord(data.AsSpan(dataOffset));
+            var recordLength = data[dataOffset];
+            if (recordLength == 0)
+            {
+                var nextSectorOffset = (dataOffset / IsoDiscReader.SectorSize + 1) * IsoDiscReader.SectorSize;
+                if (nextSectorOffset >= data.Length) break;
+                dataOffset = nextSectorOffset;
+                continue;
+            }
 
+            if (dataOffset + recordLength > data.Length) break;
+
+            var record = new DirectoryRecord(data.AsSpan(dataOffset, recordLength));
             if (record.FileName == childName) return record;
-
-            if (record.RecordLength == 0) break;
 
             dataOffset += record.RecordLength;
         }
@@ -163,22 +164,24 @@ public class RawIsoFileSystemProvider : IFileSystemProvider
         return null;
     }
 
-    private void ReadPrimaryVolumeInfo()
+    private static bool TryReadPrimaryVolumeInfo(IDiscReader reader, [NotNullWhen(true)] out PrimaryVolume? primaryVolume)
     {
-        uint volumeInfoBlock = Constants.DESCRIPTORS_START_ADDR;
+        primaryVolume = null;
 
-        var volumeInfoData = new byte[2048];
+        if (!reader.SeekRelative(Constants.DESCRIPTORS_START_ADDR))
+            return false;
 
-        _reader.SeekRelative(volumeInfoBlock);
-        _reader.Read(volumeInfoData);
+        var volumeInfoData = new byte[IsoDiscReader.SectorSize];
+        if (!reader.Read(volumeInfoData))
+            return false;
 
         if (volumeInfoData[0] == Constants.PRIMARY_VOLUME_ID &&
             volumeInfoData.AsSpan(1, 5).SequenceEqual(Constants.STANDARD_ID))
         {
-            _primaryVolumeInfo = new PrimaryVolume(volumeInfoData);
-            _pvdValid = true;
+            primaryVolume = new PrimaryVolume(volumeInfoData);
+            return true;
         }
-        else
-            throw new UnsupportedFormatException("No primary volume info found");
+
+        return false;
     }
 }

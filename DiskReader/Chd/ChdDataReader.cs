@@ -5,14 +5,14 @@ using DiskReader.BinCue;
 
 namespace DiskReader.Chd;
 
-public class ChdDataReader : IDiskDatakReader
+public class ChdDataReader : IDiscReader
 {
     private readonly string _chdFileName;
     private readonly byte[] _hunkBuffer = [];
 
     private readonly uint _hunkSize;
 
-    private readonly DiskImage.ReadMode _readMode;
+    private readonly DiscReadMode _readMode;
     private readonly uint _sectorsPerHunk;
     private readonly List<Track> _tracks = [];
 
@@ -23,10 +23,11 @@ public class ChdDataReader : IDiskDatakReader
     private uint _currentLba;
     private uint _positionInSector;
     private uint _trackFileOffset;
+    private bool _disposed;
 
     private int _trackIndex;
 
-    public ChdDataReader(string filePath, DiskImage.ReadMode readMode)
+    public ChdDataReader(string filePath, DiscReadMode readMode)
     {
         _chdFileName = filePath;
         _readMode = readMode;
@@ -36,7 +37,7 @@ public class ChdDataReader : IDiskDatakReader
         if (result != 0 || _chd.IsInvalid)
         {
             _chd.Dispose();
-            throw new FileLoadException($"Chd reader failed to open file with error {result}", filePath);
+            throw new DiskReaderException($"CHD reader failed to open '{filePath}' with error {result}.");
         }
 
         _readHunk = (hunkIndex, buffer) => LibChdAccess.ReadHunk(_chd, hunkIndex, buffer) == 0;
@@ -59,7 +60,7 @@ public class ChdDataReader : IDiskDatakReader
 
     internal ChdDataReader(
         string fileName,
-        DiskImage.ReadMode readMode,
+        DiscReadMode readMode,
         uint hunkSize,
         IReadOnlyList<Track> tracks,
         Func<uint, byte[], bool> readHunk)
@@ -140,6 +141,9 @@ public class ChdDataReader : IDiskDatakReader
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+
         _chd?.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -151,7 +155,7 @@ public class ChdDataReader : IDiskDatakReader
 
         foreach (var track in _tracks)
         {
-            if ((_readMode == DiskImage.ReadMode.TreatAudioTracksAsData || track.TrackType != Track.ETrackType.Audio) &&
+            if ((_readMode == DiscReadMode.TreatAudioTracksAsData || track.TrackType != Track.ETrackType.Audio) &&
                 track.SessionNr == session)
                 break;
 
@@ -173,7 +177,7 @@ public class ChdDataReader : IDiskDatakReader
             if (_trackIndex >= _tracks.Count) return false;
 
             var track = _tracks[_trackIndex];
-            if ((_readMode == DiskImage.ReadMode.TreatAudioTracksAsData || track.TrackType != Track.ETrackType.Audio) &&
+            if ((_readMode == DiscReadMode.TreatAudioTracksAsData || track.TrackType != Track.ETrackType.Audio) &&
                 track.SessionNr == session)
                 return true;
         }

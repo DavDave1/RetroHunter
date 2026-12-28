@@ -2,18 +2,17 @@ using DiscUtils.Iso9660;
 
 namespace DiskReader.IsoFS;
 
-public class IsoImageFileSystemProvider : IFileSystemProvider
+public class IsoImageFileSystemProvider : IFileSystem, IDisposable
 {
     private readonly CDReader _cdReader;
-
-    private readonly string _isoFileName;
     private readonly FileStream _isoStream;
     private bool _disposed;
 
     public IsoImageFileSystemProvider(string filePath)
     {
-        _isoFileName = filePath;
-        _isoStream = File.OpenRead(_isoFileName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        _isoStream = File.OpenRead(filePath);
         try
         {
             _cdReader = new CDReader(_isoStream, true);
@@ -23,11 +22,6 @@ public class IsoImageFileSystemProvider : IFileSystemProvider
             _isoStream.Dispose();
             throw;
         }
-    }
-
-    public List<string> GetAllTrackFiles()
-    {
-        return [_isoFileName];
     }
 
     public byte[]? ReadFile(string fileName)
@@ -49,12 +43,9 @@ public class IsoImageFileSystemProvider : IFileSystemProvider
 
     public byte[] GetVolumeHeader()
     {
-        throw new NotImplementedException();
-    }
-
-    public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session)
-    {
-        throw new NotImplementedException();
+        var buffer = new byte[IsoDiscReader.SectorSize];
+        RandomAccess.Read(_isoStream.SafeFileHandle, buffer, 0);
+        return buffer;
     }
 
     public void Dispose()
@@ -70,5 +61,7 @@ public class IsoImageFileSystemProvider : IFileSystemProvider
         {
             _isoStream.Dispose();
         }
+
+        GC.SuppressFinalize(this);
     }
 }

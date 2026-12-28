@@ -34,7 +34,7 @@ public class Track
             ETrackType.Mode1 or ETrackType.Mode1Raw => 16,
             ETrackType.Mode2 or ETrackType.Mode2Raw => 24,
             ETrackType.Audio => 0,
-            _ => throw new Exception("Unknown track header size")
+            _ => throw new UnsupportedFormatException($"Unknown track header size for track type '{TrackType}'.")
         };
 
     public int SectorRawSize =>
