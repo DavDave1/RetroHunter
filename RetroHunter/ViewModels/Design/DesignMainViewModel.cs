@@ -1,7 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using System.Net.Http;
 using RetroHunter.Models;
 using RetroHunter.Persistence;
 using RetroHunter.Services;
@@ -12,13 +11,10 @@ public class DesignMainViewModel : MainViewModel
 {
     public DesignMainViewModel()
     {
-        var collection = new ServiceCollection();
-        collection.AddLogging(builder => builder.AddConsole());
-        _serviceProvier = collection.BuildServiceProvider();
-
         _dbContext = new DbContext();
         _settingsManager = new SettingsManager(null);
         _raClient = new RaClient(_settingsManager);
+        _imageLoader = new ImageLoader(new HttpClient());
 
         var companyList = new ObservableCollection<GameSystemCompanyViewModel>();
         foreach (var company in Enum.GetValues<GameSystemCompany>())

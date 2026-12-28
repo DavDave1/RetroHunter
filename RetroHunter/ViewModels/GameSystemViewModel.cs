@@ -7,13 +7,14 @@ namespace RetroHunter.ViewModels;
 
 public partial class GameSystemViewModel : TreeViewItemModel
 {
-    private readonly MainViewModel _mainVm;
+    private readonly IGameLibraryHost _host;
 
     [ObservableProperty] private ObservableCollection<GameViewModel> _games = [];
 
-    public GameSystemViewModel(MainViewModel mainVm, GameSystem gameSystem)
+    public GameSystemViewModel(IGameLibraryHost host, GameSystem gameSystem)
+        : base(host.ImageLoader)
     {
-        _mainVm = mainVm;
+        _host = host;
         GameSystem = gameSystem;
         RefreshModel(gameSystem);
     }
@@ -37,7 +38,7 @@ public partial class GameSystemViewModel : TreeViewItemModel
             .. GameSystem
                 .GetGamesMatchingFilter()
                 .OrderBy(g => g.Name)
-                .Select(g => new GameViewModel(_mainVm, g))
+                .Select(g => new GameViewModel(_host, g))
         ];
 
         Title = GameSystem.Games.Count == 0
@@ -47,6 +48,6 @@ public partial class GameSystemViewModel : TreeViewItemModel
 
     private int GetValidGamesCount()
     {
-        return Games.Where(g => _mainVm.RomStorage.HasValidRom(g.Game)).Count();
+        return Games.Count(g => _host.RomStorage.HasValidRom(g.Game));
     }
 }

@@ -5,30 +5,34 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.Extensions.DependencyInjection;
 using RetroHunter.Models;
 using RetroHunter.Persistence;
 using RetroHunter.Services;
-using RetroHunter.Utils;
-using RetroHunter.Views;
-using RomPatcher;
 
 namespace RetroHunter.ViewModels;
 
-public partial class MainViewModel : ViewModelBase
+public partial class MainViewModel : ViewModelBase, IGameLibraryHost, ITaskProgressTarget
 {
+    private readonly IPatchService _patchService = null!;
+    private readonly IRomCompressionWorkflow _romCompressionWorkflow = null!;
+
     [ObservableProperty] public ObservableCollection<GameSystemCompanyViewModel> _companyList = [];
 
-    protected DbContext _dbContext = null!;
+    protected IDbContext _dbContext = null!;
 
     [ObservableProperty] public GameViewModel? _detailGame;
+
+    protected IDialogService _dialogService = null!;
 
     [ObservableProperty] private ObservableCollection<GameViewModel> _gamesList = [];
 
     [ObservableProperty] private bool _hasSelectedGame;
+
+    protected IImageLoader _imageLoader = null!;
+
+    protected ILauncherService _launcherService = null!;
 
     private CancellationTokenSource? _loadingDetailsCancellation;
 
@@ -36,32 +40,44 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty] private int _progressValue;
 
-    protected RaClient _raClient = null!;
+    protected IRaClient _raClient = null!;
+
+    protected IRomStorageService _romStorageService = RomStorageService.Default;
 
     [ObservableProperty] private GameViewModel? _selectedGame;
 
     [ObservableProperty] private GameSystemViewModel? _selectedSystem;
 
-    protected IRomStorageService _romStorageService = RomStorageService.Default;
-    protected IServiceProvider _serviceProvier = null!;
     protected ISettingsManager _settingsManager = null!;
-
-    public IRomStorageService RomStorage => _romStorageService;
 
     [ObservableProperty] private string _statusMessage = string.Empty;
 
-    [ObservableProperty]
-    private Bitmap? _userIcon = TreeViewItemModel.GetCachedResourceBitmap("avares://RetroHunter/Assets/question.png");
+    [ObservableProperty] private Bitmap? _userIcon;
 
     [ObservableProperty] private RaUserProfile _userProfile = new();
 
-    public MainViewModel(IServiceProvider serviceProvider)
+    public MainViewModel(
+        IDbContext dbContext,
+        IRaClient raClient,
+        ISettingsManager settingsManager,
+        IRomStorageService romStorageService,
+        IImageLoader imageLoader,
+        IDialogService dialogService,
+        ILauncherService launcherService,
+        IPatchService patchService,
+        IRomCompressionWorkflow romCompressionWorkflow)
     {
-        _serviceProvier = serviceProvider;
-        _dbContext = serviceProvider.GetService<DbContext>()!;
-        _raClient = serviceProvider.GetService<RaClient>()!;
-        _settingsManager = serviceProvider.GetService<ISettingsManager>()!;
-        _romStorageService = serviceProvider.GetService<IRomStorageService>() ?? RomStorageService.Default;
+        _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
+        _raClient = raClient ?? throw new ArgumentNullException(nameof(raClient));
+        _settingsManager = settingsManager ?? throw new ArgumentNullException(nameof(settingsManager));
+        _romStorageService = romStorageService ?? throw new ArgumentNullException(nameof(romStorageService));
+        _imageLoader = imageLoader ?? throw new ArgumentNullException(nameof(imageLoader));
+        _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
+        _launcherService = launcherService ?? throw new ArgumentNullException(nameof(launcherService));
+        _patchService = patchService ?? throw new ArgumentNullException(nameof(patchService));
+        _romCompressionWorkflow = romCompressionWorkflow ?? throw new ArgumentNullException(nameof(romCompressionWorkflow));
+
+        UserIcon = TreeViewItemModel.GetCachedResourceBitmap("avares://RetroHunter/Assets/question.png", _imageLoader);
 
         var systems = _dbContext.GetSystems().ToList();
         var companyList = new ObservableCollection<GameSystemCompanyViewModel>();
@@ -72,32 +88,32 @@ public partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    ///     Used for designer
+    ///     Used for designer and progress helper unit tests.
     /// </summary>
     public MainViewModel()
     {
     }
+
+    public IRomStorageService RomStorage => _romStorageService;
+    public IImageLoader ImageLoader => _imageLoader;
+    public ILauncherService LauncherService => _launcherService;
+    public IDialogService DialogService => _dialogService;
 
     [RelayCommand]
     private async Task OpenDatabase()
     {
         try
         {
-            var dialog = new NewProjectDialog();
-
-            var vm = new NewProjectDialogViewModel(_settingsManager);
-            dialog.DataContext = vm;
-
-            await dialog.ShowDialog<NewProjectDialogViewModel?>(App.MainWindow());
-            if (!vm.WasCanceled)
+            var result = await _dialogService.ShowNewProjectDialogAsync();
+            if (!result.WasCanceled)
             {
-                await _dbContext.LoadModelAsync(vm.ProjectFilePath, vm.NewProject);
+                await _dbContext.LoadModelAsync(result.ProjectFilePath, result.NewProject);
                 await LoadModel();
             }
         }
         catch (Exception e)
         {
-            await App.ShowError("Failed to load project", e.Message);
+            await _dialogService.ShowErrorAsync("Failed to load project", e.Message);
         }
     }
 
@@ -105,14 +121,9 @@ public partial class MainViewModel : ViewModelBase
     public async Task Configure()
     {
         var previousDirStyle = _dbContext.UserConfig.DirStructureStyle;
-        var dialog = new ConfigureDialog();
+        var saved = await _dialogService.ShowConfigureDialogAsync();
 
-        var vm = new ConfigureDialogViewModel(_raClient, _dbContext, _settingsManager);
-        dialog.DataContext = vm;
-
-        await dialog.ShowDialog<ConfigureDialogViewModel?>(App.CurrentWindow());
-
-        if (!vm.WasCanceled)
+        if (saved)
         {
             await _settingsManager.Save();
 
@@ -124,7 +135,7 @@ public partial class MainViewModel : ViewModelBase
                 catch (Exception e)
                 {
                     _dbContext.UserConfig.DirStructureStyle = previousDirStyle;
-                    await App.ShowError("Failed to migrate ROM directories", e.Message);
+                    await _dialogService.ShowErrorAsync("Failed to migrate ROM directories", e.Message);
                 }
 
             _dbContext.ValidateRoms();
@@ -133,7 +144,6 @@ public partial class MainViewModel : ViewModelBase
 
         await LoadModel();
     }
-
 
     [RelayCommand]
     public async Task FetchRaData()
@@ -157,11 +167,11 @@ public partial class MainViewModel : ViewModelBase
             }
 
             await _dbContext.SaveChangesAsync();
-            await App.ShowInfo("Data Fetching Successfull", "All sistems succesfully updated.");
+            await _dialogService.ShowInfoAsync("Data Fetching Successfull", "All sistems succesfully updated.");
         }
         catch (Exception e)
         {
-            await App.ShowError("Failed to fetch RetroAchievement data", e.Message);
+            await _dialogService.ShowErrorAsync("Failed to fetch RetroAchievement data", e.Message);
         }
 
         await LoadModel();
@@ -170,23 +180,14 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     public async Task GenerateSets()
     {
-        var vm = _serviceProvier.GetService<RomSetGeneratorDialogViewModel>();
-        Debug.Assert(vm != null);
+        var outcome = await _dialogService.ShowRomSetGeneratorDialogAsync();
 
-        var dialog = new RomSetGeneratorProgressDialog
-        {
-            DataContext = vm
-        };
-
-        await dialog.ShowDialog<RomSetGeneratorProgressDialog?>(App.CurrentWindow());
-
-        if (vm.FinishedSuccesfully)
-            await App.ShowInfo("Rom Set Generation Complete",
-                $"removed {vm.Result.RemovedRoms} roms and added {vm.Result.AddedRoms} roms");
+        if (outcome.FinishedSuccessfully)
+            await _dialogService.ShowInfoAsync("Rom Set Generation Complete",
+                $"removed {outcome.Result.RemovedRoms} roms and added {outcome.Result.AddedRoms} roms");
         else
-            await App.ShowError("Rom Set Generation Finished with error",
-                $"removed {vm.Result.RemovedRoms} roms and added {vm.Result.AddedRoms} roms");
-
+            await _dialogService.ShowErrorAsync("Rom Set Generation Finished with error",
+                $"removed {outcome.Result.RemovedRoms} roms and added {outcome.Result.AddedRoms} roms");
 
         await _dbContext.SaveChangesAsync();
         await LoadModel();
@@ -200,11 +201,11 @@ public partial class MainViewModel : ViewModelBase
         try
         {
             UserProfile = await _raClient.GetUserProfile();
-            UserIcon = await ImageHelper.LoadFromWeb(new Uri(UserProfile.UserPic));
+            UserIcon = await _imageLoader.LoadFromWeb(new Uri(UserProfile.UserPic));
         }
         catch (Exception ex)
         {
-            await App.ShowError("Failed to update user profile", ex.Message);
+            await _dialogService.ShowErrorAsync("Failed to update user profile", ex.Message);
         }
     }
 
@@ -218,17 +219,16 @@ public partial class MainViewModel : ViewModelBase
         {
             if (_dbContext.FilePath == string.Empty)
             {
-                var dialog = new NewProjectDialog();
-
-                var vm = new NewProjectDialogViewModel(_settingsManager);
-                dialog.DataContext = vm;
-
-                await dialog.ShowDialog<NewProjectDialogViewModel?>(App.MainWindow());
-
-                if (!vm.WasCanceled)
-                    await _dbContext.LoadModelAsync(vm.ProjectFilePath, vm.NewProject);
+                var result = await _dialogService.ShowNewProjectDialogAsync();
+                if (!result.WasCanceled)
+                {
+                    await _dbContext.LoadModelAsync(result.ProjectFilePath, result.NewProject);
+                }
                 else
-                    App.CurrentWindow().Close();
+                {
+                    _dialogService.CloseCurrentWindow();
+                    return;
+                }
             }
 
             var systems = _dbContext.GetSystems().ToList();
@@ -242,158 +242,23 @@ public partial class MainViewModel : ViewModelBase
         }
         catch (Exception e)
         {
-            await App.ShowError("Failed to load project", e.Message);
+            await _dialogService.ShowErrorAsync("Failed to load project", e.Message);
         }
     }
 
     [RelayCommand]
-    public async Task ShowReport()
+    public Task ShowReport() => Task.CompletedTask;
+
+    public async Task ApplyPatchAsync(Rom rom)
     {
+        using var progress = new ScopedTaskProgress(this, "Downloading patch file...");
+        await _patchService.ApplyPatchAsync(rom, progress);
     }
 
-    public async Task ApplyPatch(RomViewModel romViewModel)
-    {
-        var rom = romViewModel.Rom;
-
-        try
-        {
-            using ScopedTaskProgress progress = new(this, "Downloading patch file...");
-
-            var patchArchiveFile = await _raClient.DownloadPatch(rom.PatchUrl);
-
-            using var patchArchive = new ExtractedPatchArchive(patchArchiveFile);
-
-            await patchArchive.ExtractPatch();
-
-            var patches = patchArchive.FindPatchByName(rom.RaName, "bps");
-            if (!patches.Any()) patches = patchArchive.FindPatchByExtension("bps");
-
-            if (!patches.Any())
-            {
-                await App.ShowError("Failed to find patch file",
-                    "Patch archive does not contain any supported patch file.\nSupported patch extensions are: .bps");
-                return;
-            }
-
-            var patchFile = "";
-            if (patches.Count() > 1)
-            {
-                var patchSelectVm = new PatchSelectViewModel(patches);
-                var dialog = new PatchSelectDialog
-                {
-                    DataContext = patchSelectVm
-                };
-
-
-                await dialog.ShowDialog(App.MainWindow());
-
-                if (patchSelectVm.SelectedPatch == null) return;
-
-                patchFile = patchSelectVm.SelectedPatch.FullName;
-            }
-            else
-            {
-                patchFile = patches.First().FullName;
-            }
-
-            var sourceCrc = await Patcher.GetSourceCrc32(patchFile);
-
-            // Find source rom
-            var sourceRomFile = rom.Game?.GameSystem?.Games
-                .SelectMany(g => g.Roms)
-                .SelectMany(r => r.RomFiles)
-                .Where(rf => rf.Crc32 == sourceCrc)
-                .FirstOrDefault();
-
-            if (sourceRomFile == null)
-            {
-                await App.ShowError("Failed to find source ROM",
-                    $"Failed to find source ROM for {rom.RaName}.\nPlease select manually");
-
-                var extensions = rom.Game!.GameSystem!.GameSystemType.Extensions().Select(e => $"*{e}");
-                var opts = new FilePickerOpenOptions
-                {
-                    AllowMultiple = false,
-                    Title = $"Select ROM file for {rom.RaName}",
-                    FileTypeFilter =
-                    [
-                        new FilePickerFileType("Rom File")
-                        {
-                            Patterns = [.. extensions, "*.zip"],
-                            AppleUniformTypeIdentifiers = ["zip"],
-                            MimeTypes = ["application/*"]
-                        }
-                    ]
-                };
-
-                // Keep asking for rom file, until either a matching one is provided or user cancels the command
-                while (true)
-                {
-                    var result = await App.CurrentWindow().StorageProvider.OpenFilePickerAsync(opts);
-
-                    // user cancelled selection, end command
-                    if (result == null || result.Count == 0) return;
-
-                    // Create a temp RomFile object, just to open the related file stream.
-                    // Actual database objec will be created by RomSetGenerator
-                    var rf = new RomFile
-                    {
-                        FilePath = result.ElementAt(0).Path.LocalPath
-                    };
-
-                    using var romFileStream = _romStorageService.OpenStream(rf);
-                    romFileStream.Open(RomFileStream.OpenMode.StreamCompressed);
-
-                    var crc32 = await romFileStream.GetCrc32();
-
-                    // checksum matches, we end loop and start patching
-                    if (crc32 == sourceCrc)
-                    {
-                        sourceRomFile = rf;
-                        break;
-                    }
-
-                    await App.ShowError("Failed to find source ROM",
-                        "Selected source rom is not valid, please select another file.");
-                }
-            }
-
-            progress.SetMessage("Applying patch...");
-            await RomSetGenerator.GenerateFromPatch(sourceRomFile, rom, patchFile, _romStorageService);
-            await _dbContext.SaveChangesAsync();
-
-            await App.ShowInfo("Patch applied", $"Succesfully created {rom.RaName} from patch");
-        }
-        catch (Exception e)
-        {
-            await App.ShowError("Failed to apply patch", e.Message);
-        }
-    }
-
-    public async Task Compress(Rom rom)
+    public async Task CompressRomAsync(Rom rom)
     {
         using var progress = new ScopedTaskProgress(this, $"Compressing {rom.RaName}", 100);
-
-        var compressFactory = _serviceProvier.GetService<CompressServiceFactory>();
-        Debug.Assert(compressFactory != null);
-
-        try
-        {
-            var sizeBefore = _romStorageService.GetSize(rom);
-
-            var compressor = compressFactory.CreateCompressService(_settingsManager.Settings, rom);
-
-            await compressor.CompressRom(_dbContext.UserConfig, rom, progress);
-            await _dbContext.SaveChangesAsync();
-
-            var ratio = 100 * _romStorageService.GetSize(rom) / (float)sizeBefore;
-            await App.ShowInfo("ROM compression completed",
-                $"ROM {rom.RaName} compressed successfully.\nCompression ratio: {ratio:F1}");
-        }
-        catch (Exception ex)
-        {
-            await App.ShowError($"Failed to compress {rom.RaName}", ex.Message);
-        }
+        await _romCompressionWorkflow.CompressRomAsync(rom, progress);
     }
 
     public virtual async Task SaveChangesAsync()
@@ -466,16 +331,16 @@ public partial class MainViewModel : ViewModelBase
     }
 }
 
-public class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
+public class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>, IProgress<TaskProgressUpdate>
 {
-    private readonly MainViewModel _vm;
+    private readonly ITaskProgressTarget _target;
     private int _count;
     private double _progress;
     private double _step;
 
-    public ScopedTaskProgress(MainViewModel vm, string message, int count = 0)
+    public ScopedTaskProgress(ITaskProgressTarget target, string message, int count = 0)
     {
-        _vm = vm;
+        _target = target;
         SetCount(count);
         SetMessage(message);
     }
@@ -484,9 +349,9 @@ public class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
     {
         TreeViewItemModel.RunOnUIThread(() =>
         {
-            _vm.StatusMessage = "";
-            _vm.ProgressValue = 0;
-            _vm.ProgressIndeterminate = false;
+            _target.StatusMessage = "";
+            _target.ProgressValue = 0;
+            _target.ProgressIndeterminate = false;
         });
     }
 
@@ -494,7 +359,23 @@ public class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
     {
         _progress = value.Percent;
         var progressValue = (int)_progress;
-        TreeViewItemModel.RunOnUIThread(() => _vm.ProgressValue = progressValue);
+        TreeViewItemModel.RunOnUIThread(() => _target.ProgressValue = progressValue);
+    }
+
+    public void Report(TaskProgressUpdate value)
+    {
+        if (value.Value.HasValue)
+            _progress = value.Value.Value;
+
+        TreeViewItemModel.RunOnUIThread(() =>
+        {
+            if (value.Message != null)
+                _target.StatusMessage = value.Message;
+            if (value.Indeterminate.HasValue)
+                _target.ProgressIndeterminate = value.Indeterminate.Value;
+            if (value.Value.HasValue)
+                _target.ProgressValue = value.Value.Value;
+        });
     }
 
     public void SetCount(int count)
@@ -504,8 +385,8 @@ public class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
         _progress = 0;
         TreeViewItemModel.RunOnUIThread(() =>
         {
-            _vm.ProgressIndeterminate = count <= 0;
-            _vm.ProgressValue = 0;
+            _target.ProgressIndeterminate = count <= 0;
+            _target.ProgressValue = 0;
         });
     }
 
@@ -513,11 +394,11 @@ public class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
     {
         _progress += _step;
         var progressValue = (int)_progress;
-        TreeViewItemModel.RunOnUIThread(() => _vm.ProgressValue = progressValue);
+        TreeViewItemModel.RunOnUIThread(() => _target.ProgressValue = progressValue);
     }
 
     public void SetMessage(string message)
     {
-        TreeViewItemModel.RunOnUIThread(() => _vm.StatusMessage = message);
+        TreeViewItemModel.RunOnUIThread(() => _target.StatusMessage = message);
     }
 }

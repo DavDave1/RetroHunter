@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RetroHunter.Models;
@@ -12,11 +11,12 @@ using RetroHunter.Utils;
 
 namespace RetroHunter.ViewModels;
 
-public partial class ConfigureDialogViewModel : ViewModelBase
+public partial class ConfigureDialogViewModel : ViewModelBase, IDialogCloseRequest
 {
-    private readonly DbContext _context;
-
-    private readonly RaClient _raClient;
+    private readonly IDbContext _context;
+    private readonly IDialogService _dialogService;
+    private readonly IFilePickerService _filePickerService;
+    private readonly IRaClient _raClient;
     private readonly ISettingsManager _settingsManager;
 
     [ObservableProperty] private string _chdmanExePath = string.Empty;
@@ -35,11 +35,18 @@ public partial class ConfigureDialogViewModel : ViewModelBase
 
     [ObservableProperty] private string _userName = string.Empty;
 
-    public ConfigureDialogViewModel(RaClient raClient, DbContext context, ISettingsManager settingsManager)
+    public ConfigureDialogViewModel(
+        IRaClient raClient,
+        IDbContext context,
+        ISettingsManager settingsManager,
+        IDialogService dialogService,
+        IFilePickerService filePickerService)
     {
         _raClient = raClient;
         _context = context;
         _settingsManager = settingsManager;
+        _dialogService = dialogService;
+        _filePickerService = filePickerService;
         UserName = _settingsManager.Settings.RaName;
         RaApiKey = _settingsManager.Settings.RaApiKey;
         InputRomsDirectory = _context.UserConfig.InputRomsDirectory;
@@ -49,6 +56,8 @@ public partial class ConfigureDialogViewModel : ViewModelBase
         ChdmanExePath = _settingsManager.Settings.ChdmanExePath;
         DolphinToolExePath = _settingsManager.Settings.DolphinToolExePath;
     }
+
+    public event Action? CloseRequested;
 
     public static List<DirStructureStyle> DirStructureStylesList =>
         [DirStructureStyle.Retroachievements, DirStructureStyle.EmuDeck];
@@ -70,40 +79,36 @@ public partial class ConfigureDialogViewModel : ViewModelBase
         _context.UserConfig.GameTypesFilter = [.. SelectedGameTypesFilter];
 
         WasCanceled = false;
-        if (Avalonia.Application.Current != null)
-            App.CurrentWindow().Close();
+        CloseRequested?.Invoke();
     }
 
     [RelayCommand]
     public void Discard()
     {
         WasCanceled = true;
-        if (Avalonia.Application.Current != null)
-            App.CurrentWindow().Close();
+        CloseRequested?.Invoke();
     }
 
     [RelayCommand]
     private async Task BrowseInputRomsDirectory()
     {
-        // Browse for the output path
-        var result = await App.CurrentWindow().StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            { AllowMultiple = false, Title = "Pick Rom Input Folder" });
+        var inputDir = await _filePickerService.OpenFolderAsync(new FolderOpenOptions(
+            Title: "Pick Rom Input Folder",
+            AllowMultiple: false));
 
-        var inputDir = result.FirstOrDefault();
-
-        if (inputDir != null) InputRomsDirectory = inputDir.Path.LocalPath;
+        if (!string.IsNullOrEmpty(inputDir))
+            InputRomsDirectory = inputDir;
     }
 
     [RelayCommand]
     private async Task BrowseOutputRomsDirectory()
     {
-        // Browse for the output path
-        var result = await App.CurrentWindow().StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            { AllowMultiple = false, Title = "Pick Rom Output Folder" });
+        var outputDir = await _filePickerService.OpenFolderAsync(new FolderOpenOptions(
+            Title: "Pick Rom Output Folder",
+            AllowMultiple: false));
 
-        var outputDir = result.FirstOrDefault();
-
-        if (outputDir != null) OutputRomsDirectory = outputDir.Path.LocalPath;
+        if (!string.IsNullOrEmpty(outputDir))
+            OutputRomsDirectory = outputDir;
     }
 
     [RelayCommand]
@@ -112,22 +117,23 @@ public partial class ConfigureDialogViewModel : ViewModelBase
         var loginResult = await _raClient.TestLogin(UserName, RaApiKey);
 
         if (loginResult)
-            await App.ShowInfo("Login successful", "Login successful");
+            await _dialogService.ShowInfoAsync("Login successful", "Login successful");
         else
-            await App.ShowError("Login failed", "Could not login with provided key, please make sure key is valid");
+            await _dialogService.ShowErrorAsync("Login failed",
+                "Could not login with provided key, please make sure key is valid");
     }
 
     [RelayCommand]
     private async Task DetectChdman()
     {
-        var chdmanPath = FileUtils.FindTool("chdman");
+        var chdmanPath = FindTool("chdman");
         if (string.IsNullOrEmpty(chdmanPath))
         {
-            await App.ShowError("Chdman not found", "Chdman not found in PATH");
+            await _dialogService.ShowErrorAsync("Chdman not found", "Chdman not found in PATH");
         }
         else
         {
-            await App.ShowInfo("Chdman detected", $"Chdman found at {chdmanPath}");
+            await _dialogService.ShowInfoAsync("Chdman detected", $"Chdman found at {chdmanPath}");
             ChdmanExePath = chdmanPath;
         }
     }
@@ -135,15 +141,20 @@ public partial class ConfigureDialogViewModel : ViewModelBase
     [RelayCommand]
     private async Task DetectDolphinTool()
     {
-        var dolphinToolPath = FileUtils.FindTool("DolphinTool", "dolphin-tool");
+        var dolphinToolPath = FindTool("DolphinTool", "dolphin-tool");
         if (string.IsNullOrEmpty(dolphinToolPath))
         {
-            await App.ShowError("DolphinTool not found", "DolphinTool not found in PATH");
+            await _dialogService.ShowErrorAsync("DolphinTool not found", "DolphinTool not found in PATH");
         }
         else
         {
-            await App.ShowInfo("DolphinTool detected", $"DolphinTool found at {dolphinToolPath}");
+            await _dialogService.ShowInfoAsync("DolphinTool detected", $"DolphinTool found at {dolphinToolPath}");
             DolphinToolExePath = dolphinToolPath;
         }
+    }
+
+    protected virtual string FindTool(params string[] executableNames)
+    {
+        return FileUtils.FindTool(executableNames);
     }
 }

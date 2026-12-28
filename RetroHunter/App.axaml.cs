@@ -1,11 +1,7 @@
-using System.Linq;
 using System.Net.Http;
-using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Classic.CommonControls.Dialogs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RetroHunter.Persistence;
@@ -31,7 +27,10 @@ public class App : Application
 
         collection.AddSingleton<SettingsManager>(sp => new SettingsManager(sp.GetService<ILogger<SettingsManager>>()));
         collection.AddSingleton<ISettingsManager>(sp => sp.GetRequiredService<SettingsManager>());
-        collection.AddSingleton<DbContext>();
+        collection.AddSingleton<IRomStorageService>(RomStorageService.Default);
+        collection.AddSingleton<DbContext>(sp => new DbContext(
+            romStorageService: sp.GetRequiredService<IRomStorageService>()));
+        collection.AddSingleton<IDbContext>(sp => sp.GetRequiredService<DbContext>());
         collection.AddSingleton<HttpClient>();
         collection.AddSingleton<RaClient>(sp => new RaClient(
             sp.GetRequiredService<ISettingsManager>(),
@@ -42,12 +41,21 @@ public class App : Application
             sp.GetService<ILogger<ImageLoader>>()));
         collection.AddSingleton<IImageLoader>(sp => sp.GetRequiredService<ImageLoader>());
         collection.AddSingleton<CompressServiceFactory>();
+        collection.AddSingleton<ICompressServiceFactory>(sp => sp.GetRequiredService<CompressServiceFactory>());
         collection.AddSingleton<MatcherFactory>();
 
         collection.AddTransient<RomSetGenerator>();
+        collection.AddTransient<IRomSetGenerator>(sp => sp.GetRequiredService<RomSetGenerator>());
+
+        collection.AddSingleton<IFilePickerService, AvaloniaFilePickerService>();
+        collection.AddSingleton<ILauncherService, AvaloniaLauncherService>();
+        collection.AddSingleton<IDialogService, AvaloniaDialogService>();
+        collection.AddTransient<IPatchService, PatchService>();
+        collection.AddTransient<IRomCompressionWorkflow, RomCompressionWorkflow>();
 
         collection.AddTransient<MainViewModel>();
         collection.AddTransient<ConfigureDialogViewModel>();
+        collection.AddTransient<NewProjectDialogViewModel>();
         collection.AddTransient<RomSetGeneratorDialogViewModel>();
 
         var services = collection.BuildServiceProvider();
@@ -69,29 +77,5 @@ public class App : Application
             };
 
         base.OnFrameworkInitializationCompleted();
-    }
-
-    public static Window CurrentWindow()
-    {
-        var desktop = Current!.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
-
-        return desktop!.Windows.FirstOrDefault(w => w.IsActive) ??
-               desktop!.Windows.First(w => w != desktop!.MainWindow);
-    }
-
-    public static Window MainWindow()
-    {
-        var desktop = Current!.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
-        return desktop!.MainWindow!;
-    }
-
-    public static async Task ShowError(string title, string description)
-    {
-        await MessageBox.ShowDialog(MainWindow(), description, title, MessageBoxButtons.Ok, MessageBoxIcon.Error);
-    }
-
-    public static async Task ShowInfo(string title, string description)
-    {
-        await MessageBox.ShowDialog(MainWindow(), description, title, MessageBoxButtons.Ok, MessageBoxIcon.Information);
     }
 }
