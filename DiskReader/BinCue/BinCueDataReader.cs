@@ -1,16 +1,13 @@
-using DiskReader.BinCue;
+using Microsoft.Win32.SafeHandles;
 
-namespace DiskReader;
+namespace DiskReader.BinCue;
 
-internal class BinCueDataReader : IDiscReader
+internal sealed class BinCueDataReader : IDiscReader
 {
     private readonly Cue _cue;
-    private uint _currentLba;
-
-    private long _currentPosition = -1;
-    private uint _positionInSector;
-
-    private Stream? _track;
+    private readonly List<FileStream> _streams = [];
+    private readonly List<TrackEntry> _entries = [];
+    private readonly List<DiscTrack> _tracks = [];
     private bool _disposed;
 
     public BinCueDataReader(string filePath, DiscReadMode readMode)
@@ -19,88 +16,109 @@ internal class BinCueDataReader : IDiscReader
 
         try
         {
-            if (!OpenFirstTrack())
+            var cueDirectory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? string.Empty;
+            var openHandles = new Dictionary<string, SafeFileHandle>(StringComparer.Ordinal);
+
+            foreach (var cueTrack in _cue.Tracks)
+            {
+                if (readMode == DiscReadMode.SkipAudioTracks && cueTrack.TrackType == TrackMode.Audio)
+                    continue;
+
+                var fullPath = Path.Combine(cueDirectory, cueTrack.FilePath);
+                if (!openHandles.TryGetValue(fullPath, out var handle))
+                {
+                    var stream = File.OpenRead(fullPath);
+                    _streams.Add(stream);
+                    handle = stream.SafeFileHandle;
+                    openHandles[fullPath] = handle;
+                }
+
+                var discTrack = cueTrack.ToDiscTrack(cueTrack.FileSectorOffset);
+                _entries.Add(new TrackEntry(discTrack, cueTrack, handle));
+                _tracks.Add(discTrack);
+            }
+
+            if (_entries.Count == 0)
                 throw new UnsupportedFormatException($"{filePath} is not a valid cue file");
         }
         catch
         {
-            _track?.Dispose();
-            _track = null;
+            DisposeStreams();
             throw;
         }
     }
+
+    public IReadOnlyList<DiscTrack> Tracks => _tracks;
 
     public List<string> GetAllTrackFiles()
     {
         return _cue.GetAllFiles();
     }
 
-    public bool Seek(uint lba)
+    public bool ReadSector(int trackIndex, uint relativeLba, Span<byte> buffer)
     {
-        if (_disposed || _track == null) return false;
+        if (_disposed || (uint)trackIndex >= (uint)_entries.Count)
+            return false;
 
-        var lbaInTrack = (long)lba + _cue.CurrentTrack().PregapSectors - _cue.CurrentTrack().FileSectorOffset;
-        if (lbaInTrack < 0) return false;
+        var entry = _entries[trackIndex];
+        var track = entry.DiscTrack;
+        if (track.SectorSize <= 0 || buffer.Length > track.SectorSize)
+            return false;
 
-        var position = lbaInTrack * _cue.CurrentTrack().SectorSize + _cue.CurrentTrack().SectorHeaderSize;
+        if (buffer.IsEmpty)
+            return true;
 
-        if (_currentPosition == position && _positionInSector == 0) return true;
+        var lbaInTrack = (long)relativeLba + entry.CueTrack.PregapSectors;
+        var fileOffset = lbaInTrack * track.SectorSize;
+        if (fileOffset < 0 || track.ByteLength - fileOffset < buffer.Length)
+            return false;
 
-        if (position >= _cue.CurrentTrack().TrackSize) return OpenNextTrack() && Seek(lba);
-
-        _currentLba = lba;
-        _currentPosition = position;
-        _positionInSector = 0;
-        _track.Seek(_currentPosition, SeekOrigin.Begin);
-
-        return true;
+        return ReadExactAt(entry.FileHandle, fileOffset, buffer);
     }
 
-    public bool SeekRelative(uint lba)
+    public bool ReadData(int trackIndex, uint relativeLba, Span<byte> buffer)
     {
-        if (_disposed || _track == null) return false;
+        if (_disposed || (uint)trackIndex >= (uint)_entries.Count)
+            return false;
 
-        return Seek(lba + _cue.CurrentTrack().FileSectorOffset);
-    }
+        var entry = _entries[trackIndex];
+        var track = entry.DiscTrack;
+        var userDataSize = track.UserDataSize;
+        if (track.SectorSize <= 0 || userDataSize <= 0)
+            return false;
 
-    public bool Read(byte[] buffer)
-    {
-        if (_disposed || _track == null) return false;
+        if (buffer.IsEmpty)
+            return true;
 
-        var readLen = 0;
-        var nextLba = _currentLba;
-        while (readLen < buffer.Length)
+        var pregap = entry.CueTrack.PregapSectors;
+        if (track.SectorHeaderSize == 0 && userDataSize == track.SectorSize)
         {
-            var sizeToRead = (int)Math.Min(_cue.CurrentTrack().SectorRawSize - _positionInSector,
-                buffer.Length - readLen);
+            var contiguousOffset = ((long)relativeLba + pregap) * track.SectorSize;
+            if (contiguousOffset < 0 || track.ByteLength - contiguousOffset < buffer.Length)
+                return false;
 
-            if (_track.Length - _track.Position < sizeToRead) return false;
+            return ReadExactAt(entry.FileHandle, contiguousOffset, buffer);
+        }
 
-            _track.ReadExactly(buffer, readLen, sizeToRead);
-            readLen += sizeToRead;
+        var written = 0;
+        long sectorOffset = 0;
+        while (written < buffer.Length)
+        {
+            var lbaInTrack = (long)relativeLba + pregap + sectorOffset;
+            var fileOffset = lbaInTrack * track.SectorSize + track.SectorHeaderSize;
+            var toRead = Math.Min(userDataSize, buffer.Length - written);
 
-            _positionInSector += (uint)sizeToRead;
+            if (fileOffset < 0 || track.ByteLength - fileOffset < toRead)
+                return false;
 
-            if (_positionInSector >= _cue.CurrentTrack().SectorRawSize)
-            {
-                ++nextLba;
-                _positionInSector = 0;
-            }
+            if (!ReadExactAt(entry.FileHandle, fileOffset, buffer.Slice(written, toRead)))
+                return false;
 
-            if (readLen < buffer.Length && !Seek(nextLba)) return false;
+            written += toRead;
+            sectorOffset++;
         }
 
         return true;
-    }
-
-    public bool OpenFirstTrack(uint session = 1)
-    {
-        return !_disposed && _cue.SelectFirstTrack(session) && OpenTrack();
-    }
-
-    public bool OpenNextTrack(uint session = 1)
-    {
-        return !_disposed && _cue.SelectNextTrack(session) && OpenTrack();
     }
 
     public void Dispose()
@@ -108,17 +126,32 @@ internal class BinCueDataReader : IDiscReader
         if (_disposed) return;
         _disposed = true;
 
-        _track?.Dispose();
-        _track = null;
+        DisposeStreams();
         GC.SuppressFinalize(this);
     }
 
-    private bool OpenTrack()
+    private void DisposeStreams()
     {
-        _track?.Dispose();
-        _track = _cue.OpenTrack();
-        _currentPosition = -1;
-        _positionInSector = 0;
-        return SeekRelative(0);
+        foreach (var stream in _streams)
+            stream.Dispose();
+
+        _streams.Clear();
     }
+
+    private static bool ReadExactAt(SafeFileHandle handle, long fileOffset, Span<byte> destination)
+    {
+        var totalRead = 0;
+        while (totalRead < destination.Length)
+        {
+            var read = RandomAccess.Read(handle, destination[totalRead..], fileOffset + totalRead);
+            if (read == 0)
+                return false;
+
+            totalRead += read;
+        }
+
+        return true;
+    }
+
+    private readonly record struct TrackEntry(DiscTrack DiscTrack, Track CueTrack, SafeFileHandle FileHandle);
 }

@@ -52,6 +52,51 @@ public class CueAndTrackTests : IDisposable
     private static byte ToBcd(uint value) => (byte)(((value / 10) << 4) | (value % 10));
 
     [Theory]
+    [InlineData(TrackMode.Mode1, 2352, 16, 2048)]
+    [InlineData(TrackMode.Mode1Raw, 2352, 16, 2048)]
+    [InlineData(TrackMode.Mode2, 2352, 24, 2048)]
+    [InlineData(TrackMode.Mode2Raw, 2352, 24, 2048)]
+    [InlineData(TrackMode.Mode2Form1, 2352, 24, 2048)]
+    [InlineData(TrackMode.Mode2Form2, 2352, 24, 2324)]
+    [InlineData(TrackMode.Mode2FormMix, 2352, 24, 2048)]
+    [InlineData(TrackMode.Audio, 2352, 0, 2352)]
+    public void DiscTrack_AllTrackModes_MapHeaderAndUserDataSizesWithoutThrowing(
+        TrackMode mode,
+        int sectorSize,
+        int expectedHeaderSize,
+        int expectedUserDataSize)
+    {
+        Assert.Equal(expectedHeaderSize, DiscTrack.GetSectorHeaderSize(mode));
+        Assert.Equal(expectedUserDataSize, DiscTrack.GetUserDataSize(mode, sectorSize));
+    }
+
+    [Fact]
+    public void DiscTrack_AllEnumValues_AreMapped()
+    {
+        foreach (var mode in Enum.GetValues<TrackMode>())
+        {
+            var headerSize = DiscTrack.GetSectorHeaderSize(mode);
+            var userDataSize = DiscTrack.GetUserDataSize(mode, 2352);
+
+            Assert.True(headerSize >= 0);
+            Assert.True(userDataSize > 0);
+        }
+    }
+
+    [Fact]
+    public void DiscTrack_CookedMode1_2048_HasZeroHeaderSize()
+    {
+        Assert.Equal(0, DiscTrack.GetSectorHeaderSize(TrackMode.Mode1, 2048));
+        Assert.Equal(2048, DiscTrack.GetUserDataSize(TrackMode.Mode1, 2048));
+    }
+
+    [Fact]
+    public void BinCueDataReader_LivesInBinCueNamespace()
+    {
+        Assert.Equal("DiskReader.BinCue", typeof(BinCueDataReader).Namespace);
+    }
+
+    [Theory]
     [InlineData(0u, 0u, 0u, 0u)]
     [InlineData(0u, 2u, 0u, 150u)]
     [InlineData(1u, 0u, 0u, 4500u)]
@@ -111,7 +156,7 @@ public class CueAndTrackTests : IDisposable
         var track1 = cue.Tracks[0];
         Assert.Equal("Game Disc (USA).bin", track1.FilePath);
         Assert.Equal(1, track1.TrackNr);
-        Assert.Equal(Track.ETrackType.Mode2, track1.TrackType);
+        Assert.Equal(TrackMode.Mode2, track1.TrackType);
         Assert.Equal(2352, track1.SectorSize);
         Assert.Equal(new FileInfo(dataBin).Length, track1.TrackSize);
         Assert.Equal(0u, track1.PregapSectors);
@@ -120,7 +165,7 @@ public class CueAndTrackTests : IDisposable
         var track2 = cue.Tracks[1];
         Assert.Equal("audio_track.bin", track2.FilePath);
         Assert.Equal(2, track2.TrackNr);
-        Assert.Equal(Track.ETrackType.Audio, track2.TrackType);
+        Assert.Equal(TrackMode.Audio, track2.TrackType);
         Assert.Equal(2352, track2.SectorSize);
         Assert.Equal(new FileInfo(audioBin).Length, track2.TrackSize);
         Assert.Equal(2, track2.Indices.Count);
@@ -159,8 +204,9 @@ public class CueAndTrackTests : IDisposable
         Assert.Equal(1u, cue.Tracks[0].SessionNr);
         Assert.Equal(1u, cue.Tracks[1].SessionNr);
         Assert.Equal(2u, cue.Tracks[2].SessionNr);
-        Assert.Equal(Track.ETrackType.Mode1, cue.Tracks[0].TrackType);
+        Assert.Equal(TrackMode.Mode1, cue.Tracks[0].TrackType);
         Assert.Equal(2048, cue.Tracks[0].SectorSize);
+        Assert.Equal(0, cue.Tracks[0].SectorHeaderSize);
         Assert.Equal(150u, cue.Tracks[2].PregapSectors);
         Assert.Equal(150u, cue.Tracks[2].FileSectorOffset);
 

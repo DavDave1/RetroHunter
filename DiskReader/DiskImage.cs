@@ -95,29 +95,42 @@ public class DiskImage : IDisposable
         if (_fileSystem != null)
             return _fileSystem.GetVolumeHeader();
 
-        _reader.OpenFirstTrack();
-        _reader.SeekRelative(0);
+        var volHeader = new byte[IsoDiscReader.SectorSize];
+        if (TryFindTrackIndex(trackOffset: 0, session: 1, out var trackIndex))
+            _reader.ReadData(trackIndex, 0, volHeader);
 
-        var volHeader = new byte[2048];
-        _reader.Read(volHeader);
         return volHeader;
     }
 
     public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
     {
-        if (!_reader.OpenFirstTrack(session))
+        ArgumentNullException.ThrowIfNull(buffer);
+
+        if (!TryFindTrackIndex(track, session, out var trackIndex))
             return false;
 
-        uint currTrack = 0;
-        while (currTrack < track)
+        return _reader.ReadData(trackIndex, sector, buffer);
+    }
+
+    private bool TryFindTrackIndex(uint trackOffset, uint session, out int trackIndex)
+    {
+        uint matched = 0;
+        for (var i = 0; i < _reader.Tracks.Count; i++)
         {
-            if (_reader.OpenNextTrack(session))
-                currTrack++;
-            else
-                return false;
+            if (_reader.Tracks[i].SessionNumber != session)
+                continue;
+
+            if (matched == trackOffset)
+            {
+                trackIndex = i;
+                return true;
+            }
+
+            matched++;
         }
 
-        return _reader.SeekRelative(sector) && _reader.Read(buffer);
+        trackIndex = -1;
+        return false;
     }
 
     private static IFileSystem? ProbeFileSystem(IDiscReader reader)

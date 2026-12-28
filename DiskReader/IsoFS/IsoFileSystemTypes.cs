@@ -1,4 +1,5 @@
-﻿using System.Text;
+using System.Buffers.Binary;
+using System.Text;
 
 namespace DiskReader.IsoFS;
 
@@ -6,20 +7,16 @@ public static class Constants
 {
     public const int DESCRIPTORS_START_ADDR = 0x10;
     public const int PRIMARY_VOLUME_ID = 0x01;
-    public static readonly byte[] STANDARD_ID = [0x43, 0x44, 0x30, 0x30, 0x31]; // CD001 
+    public static readonly byte[] STANDARD_ID = [0x43, 0x44, 0x30, 0x30, 0x31]; // CD001
 
     public static int Int32LsbMsbToInt(ReadOnlySpan<byte> buffer)
     {
-        return BitConverter.IsLittleEndian
-            ? BitConverter.ToInt32(buffer[..4])
-            : BitConverter.ToInt32(buffer[4..8]);
+        return BinaryPrimitives.ReadInt32LittleEndian(buffer[..4]);
     }
 
     public static int Int16LsbMsbToInt(ReadOnlySpan<byte> buffer)
     {
-        return BitConverter.IsLittleEndian
-            ? BitConverter.ToInt16(buffer[..2])
-            : BitConverter.ToInt16(buffer[2..4]);
+        return BinaryPrimitives.ReadInt16LittleEndian(buffer[..2]);
     }
 }
 
@@ -57,12 +54,10 @@ public class PrimaryVolume : VolumeDescriptor
         VolumeSequenceNumber = Constants.Int16LsbMsbToInt(buffer[124..128]);
         LogicalBlockSize = Constants.Int16LsbMsbToInt(buffer[128..132]);
         PathTableSize = Constants.Int32LsbMsbToInt(buffer[132..140]);
-        PathTableLocation = BitConverter.IsLittleEndian
-            ? BitConverter.ToInt32(buffer[140..144])
-            : BitConverter.ToInt32(buffer[144..148]);
-        OptPathTableLocation = BitConverter.IsLittleEndian
-            ? BitConverter.ToInt32(buffer[148..152])
-            : BitConverter.ToInt32(buffer[152..156]);
+        PathTableLocation = BinaryPrimitives.ReadInt32LittleEndian(buffer[140..144]);
+        OptPathTableLocation = BinaryPrimitives.ReadInt32LittleEndian(buffer[144..148]);
+        PathTableBELbaLocation = BinaryPrimitives.ReadInt32BigEndian(buffer[148..152]);
+        OptPathTableBELbaLocation = BinaryPrimitives.ReadInt32BigEndian(buffer[152..156]);
         RootDirectory = new DirectoryRecord(buffer[156..190]);
     }
 }

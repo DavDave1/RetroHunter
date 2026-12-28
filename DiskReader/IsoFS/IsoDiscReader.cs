@@ -6,6 +6,7 @@ public sealed class IsoDiscReader : IDiscReader
 
     private readonly string _filePath;
     private readonly FileStream _stream;
+    private readonly DiscTrack[] _tracks;
     private bool _disposed;
 
     public IsoDiscReader(string filePath)
@@ -14,49 +15,60 @@ public sealed class IsoDiscReader : IDiscReader
 
         _filePath = filePath;
         _stream = File.OpenRead(filePath);
+
+        var byteLength = _stream.Length;
+        _tracks =
+        [
+            new DiscTrack
+            {
+                TrackNumber = 1,
+                SessionNumber = 1,
+                Mode = TrackMode.Mode1,
+                StartLba = 0,
+                FrameCount = (uint)(byteLength / SectorSize),
+                ByteLength = byteLength,
+                SectorSize = SectorSize,
+                SectorHeaderSize = 0,
+                UserDataSize = SectorSize
+            }
+        ];
     }
 
-    public bool Seek(uint lba)
+    public IReadOnlyList<DiscTrack> Tracks => _tracks;
+
+    public bool ReadSector(int trackIndex, uint relativeLba, Span<byte> buffer)
     {
-        if (_disposed) return false;
+        if (_disposed || trackIndex != 0 || buffer.Length > SectorSize)
+            return false;
 
-        var position = (long)lba * SectorSize;
-        if (position < 0 || position > _stream.Length) return false;
+        if (buffer.IsEmpty)
+            return true;
 
-        _stream.Seek(position, SeekOrigin.Begin);
-        return true;
+        var fileOffset = (long)relativeLba * SectorSize;
+        if (fileOffset < 0 || _stream.Length - fileOffset < buffer.Length)
+            return false;
+
+        return ReadExactAt(fileOffset, buffer);
     }
 
-    public bool SeekRelative(uint lba)
+    public bool ReadData(int trackIndex, uint relativeLba, Span<byte> buffer)
     {
-        return Seek(lba);
-    }
+        if (_disposed || trackIndex != 0)
+            return false;
 
-    public bool Read(byte[] buffer)
-    {
-        ArgumentNullException.ThrowIfNull(buffer);
+        if (buffer.IsEmpty)
+            return true;
 
-        if (_disposed) return false;
-        if (buffer.Length == 0) return true;
-        if (_stream.Length - _stream.Position < buffer.Length) return false;
+        var fileOffset = (long)relativeLba * SectorSize;
+        if (fileOffset < 0 || _stream.Length - fileOffset < buffer.Length)
+            return false;
 
-        _stream.ReadExactly(buffer);
-        return true;
+        return ReadExactAt(fileOffset, buffer);
     }
 
     public List<string> GetAllTrackFiles()
     {
         return [_filePath];
-    }
-
-    public bool OpenFirstTrack(uint session = 1)
-    {
-        return !_disposed && session == 1 && Seek(0);
-    }
-
-    public bool OpenNextTrack(uint session = 1)
-    {
-        return false;
     }
 
     public void Dispose()
@@ -65,5 +77,20 @@ public sealed class IsoDiscReader : IDiscReader
         _disposed = true;
 
         _stream.Dispose();
+    }
+
+    private bool ReadExactAt(long fileOffset, Span<byte> destination)
+    {
+        var totalRead = 0;
+        while (totalRead < destination.Length)
+        {
+            var read = RandomAccess.Read(_stream.SafeFileHandle, destination[totalRead..], fileOffset + totalRead);
+            if (read == 0)
+                return false;
+
+            totalRead += read;
+        }
+
+        return true;
     }
 }

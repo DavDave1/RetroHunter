@@ -2,18 +2,6 @@ namespace DiskReader.BinCue;
 
 public class Track
 {
-    public enum ETrackType
-    {
-        Mode1,
-        Mode1Raw,
-        Mode2,
-        Mode2Raw,
-        Mode2Form1,
-        Mode2Form2,
-        Mode2FormMix,
-        Audio
-    }
-
     public string FilePath { get; set; } = "";
 
     public int TrackNr { get; set; }
@@ -28,24 +16,32 @@ public class Track
 
     public uint FileSectorOffset { get; set; }
 
-    public int SectorHeaderSize =>
-        TrackType switch
-        {
-            ETrackType.Mode1 or ETrackType.Mode1Raw => 16,
-            ETrackType.Mode2 or ETrackType.Mode2Raw => 24,
-            ETrackType.Audio => 0,
-            _ => throw new UnsupportedFormatException($"Unknown track header size for track type '{TrackType}'.")
-        };
+    public int SectorHeaderSize => DiscTrack.GetSectorHeaderSize(TrackType, SectorSize);
 
-    public int SectorRawSize =>
-        TrackType switch
-        {
-            ETrackType.Audio => SectorSize,
-            _ => 2048
-        };
+    public int UserDataSize => DiscTrack.GetUserDataSize(TrackType, SectorSize);
 
-    public ETrackType TrackType { get; set; }
+    public TrackMode TrackType { get; set; }
+
     public List<TrackIndex> Indices { get; set; } = [];
+
+    public DiscTrack ToDiscTrack(uint startLba)
+    {
+        var frameCount = SectorSize > 0 ? (uint)(TrackSize / SectorSize) : 0u;
+        var usableFrames = frameCount > PregapSectors ? frameCount - PregapSectors : 0u;
+
+        return new DiscTrack
+        {
+            TrackNumber = TrackNr,
+            SessionNumber = SessionNr,
+            Mode = TrackType,
+            StartLba = startLba,
+            FrameCount = usableFrames,
+            ByteLength = TrackSize,
+            SectorSize = SectorSize,
+            SectorHeaderSize = SectorHeaderSize,
+            UserDataSize = UserDataSize
+        };
+    }
 
     public class TrackIndex
     {

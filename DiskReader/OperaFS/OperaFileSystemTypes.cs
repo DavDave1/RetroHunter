@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
@@ -9,23 +10,23 @@ public class VolumeHeaderInfo
 
     private static readonly byte[] VOLUME_HEADER_IDENTIFIER = [0x01, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x01];
 
-
-    public VolumeHeaderInfo(byte[] data)
+    public VolumeHeaderInfo(ReadOnlySpan<byte> data)
     {
-        if (data.Length != HeaderSize) throw new ArgumentException("Invalid volume header size");
+        if (data.Length != HeaderSize)
+            throw new ArgumentException("Invalid volume header size", nameof(data));
 
         if (!HasValidIdentifier(data))
             throw new UnsupportedFormatException("Invalid volume header identifier");
 
-        Comment = Encoding.UTF8.GetString(data.AsSpan()[8..40]).Replace("\0", "");
-        Label = Encoding.UTF8.GetString(data.AsSpan()[40..72]).Replace("\0", "");
-        BlockSize = BitConverter.ToUInt32(data[76..80].Reverse().ToArray());
-        BlockCount = BitConverter.ToUInt32(data[80..84].Reverse().ToArray());
-        RootDirectoryIdentifier = BitConverter.ToUInt32(data[84..88].Reverse().ToArray());
-        RootDirectoryBlocksCount = BitConverter.ToUInt32(data[88..92].Reverse().ToArray());
-        RootDirectoryBlockSize = BitConverter.ToUInt32(data[92..96].Reverse().ToArray());
-        RootDirectoryCopiesCount = BitConverter.ToUInt32(data[96..100].Reverse().ToArray());
-        RootDirectoryFirstCopyLocation = BitConverter.ToUInt32(data[100..104].Reverse().ToArray());
+        Comment = Encoding.UTF8.GetString(data[8..40]).Replace("\0", "");
+        Label = Encoding.UTF8.GetString(data[40..72]).Replace("\0", "");
+        BlockSize = BinaryPrimitives.ReadUInt32BigEndian(data[76..80]);
+        BlockCount = BinaryPrimitives.ReadUInt32BigEndian(data[80..84]);
+        RootDirectoryIdentifier = BinaryPrimitives.ReadUInt32BigEndian(data[84..88]);
+        RootDirectoryBlocksCount = BinaryPrimitives.ReadUInt32BigEndian(data[88..92]);
+        RootDirectoryBlockSize = BinaryPrimitives.ReadUInt32BigEndian(data[92..96]);
+        RootDirectoryCopiesCount = BinaryPrimitives.ReadUInt32BigEndian(data[96..100]);
+        RootDirectoryFirstCopyLocation = BinaryPrimitives.ReadUInt32BigEndian(data[100..104]);
     }
 
     public static bool HasValidIdentifier(ReadOnlySpan<byte> data)
@@ -34,7 +35,7 @@ public class VolumeHeaderInfo
                data[..VOLUME_HEADER_IDENTIFIER.Length].SequenceEqual(VOLUME_HEADER_IDENTIFIER);
     }
 
-    public static bool TryParse(byte[] data, [NotNullWhen(true)] out VolumeHeaderInfo? volumeHeader)
+    public static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out VolumeHeaderInfo? volumeHeader)
     {
         if (data.Length != HeaderSize || !HasValidIdentifier(data))
         {
@@ -46,77 +47,111 @@ public class VolumeHeaderInfo
         return true;
     }
 
-    public string Comment { get; private set; }
-    public string Label { get; private set; }
-    public uint BlockSize { get; private set; }
-    public uint BlockCount { get; private set; }
+    public string Comment { get; }
 
-    public uint RootDirectoryIdentifier { get; private set; }
-    public uint RootDirectoryBlocksCount { get; private set; }
-    public uint RootDirectoryBlockSize { get; private set; }
-    public uint RootDirectoryCopiesCount { get; private set; }
-    public uint RootDirectoryFirstCopyLocation { get; private set; }
+    public string Label { get; }
+
+    public uint BlockSize { get; }
+
+    public uint BlockCount { get; }
+
+    public uint RootDirectoryIdentifier { get; }
+
+    public uint RootDirectoryBlocksCount { get; }
+
+    public uint RootDirectoryBlockSize { get; }
+
+    public uint RootDirectoryCopiesCount { get; }
+
+    public uint RootDirectoryFirstCopyLocation { get; }
 }
 
 public class OperaFsDirectory
 {
-    public OperaFsDirectory(IDiscReader reader, uint currentSector)
+    public OperaFsDirectory(OperaFsDirectoryHeader header, IEnumerable<OperaFsEntry>? entries = null)
     {
-        var headerBuffer = new byte[20];
-        reader.Read(headerBuffer);
+        ArgumentNullException.ThrowIfNull(header);
 
-        Header = new OperaFsDirectoryHeader(headerBuffer);
-
-        while (true)
-        {
-            var entryBuffer = new byte[72];
-            reader.Read(entryBuffer);
-
-            var entry = new OperaFsEntry(entryBuffer);
-
-            Entries.Add(entry);
-
-            if (entry.IsLastEntry()) break;
-
-            var offset = entry.CopiesCount * 4;
-
-            if (offset > 0)
-            {
-                var offsBuffer = new byte[offset];
-                reader.Read(offsBuffer);
-            }
-        }
+        Header = header;
+        if (entries != null)
+            Entries.AddRange(entries);
     }
 
-    public OperaFsDirectoryHeader Header { get; private set; }
+    public OperaFsDirectoryHeader Header { get; }
 
     public List<OperaFsEntry> Entries { get; } = [];
 }
 
-public class OperaFsDirectoryHeader(byte[] data)
+public class OperaFsDirectoryHeader
 {
-    public int NextBlock { get; private set; } = BitConverter.ToInt32(data[..4].Reverse().ToArray());
-    public int PreviousBlock { get; private set; } = BitConverter.ToInt32(data[4..8].Reverse().ToArray());
-    public uint Flags { get; private set; } = BitConverter.ToUInt32(data[8..12].Reverse().ToArray());
-    public uint DirectoryEndOffset { get; private set; } = BitConverter.ToUInt32(data[12..16].Reverse().ToArray());
-    public uint DirectoryStartOffset { get; private set; } = BitConverter.ToUInt32(data[16..20].Reverse().ToArray());
+    public const int HeaderSize = 20;
+
+    public OperaFsDirectoryHeader(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < HeaderSize)
+            throw new ArgumentException("Invalid OperaFS directory header size", nameof(data));
+
+        NextBlock = BinaryPrimitives.ReadInt32BigEndian(data[..4]);
+        PreviousBlock = BinaryPrimitives.ReadInt32BigEndian(data[4..8]);
+        Flags = BinaryPrimitives.ReadUInt32BigEndian(data[8..12]);
+        DirectoryEndOffset = BinaryPrimitives.ReadUInt32BigEndian(data[12..16]);
+        DirectoryStartOffset = BinaryPrimitives.ReadUInt32BigEndian(data[16..20]);
+    }
+
+    public int NextBlock { get; }
+
+    public int PreviousBlock { get; }
+
+    public uint Flags { get; }
+
+    public uint DirectoryEndOffset { get; }
+
+    public uint DirectoryStartOffset { get; }
 }
 
-public class OperaFsEntry(byte[] data)
+public class OperaFsEntry
 {
-    public uint Flags { get; } = BitConverter.ToUInt32(data[..4].Reverse().ToArray());
-    public uint Identifier { get; private set; } = BitConverter.ToUInt32(data[4..8].Reverse().ToArray());
-    public string EntryType { get; private set; } = Encoding.ASCII.GetString(data[8..12]);
-    public uint BlockSize { get; private set; } = BitConverter.ToUInt32(data[12..16].Reverse().ToArray());
-    public uint ByteCount { get; private set; } = BitConverter.ToUInt32(data[16..20].Reverse().ToArray());
-    public uint BlockCount { get; private set; } = BitConverter.ToUInt32(data[20..24].Reverse().ToArray());
-    public uint Burst { get; private set; } = BitConverter.ToUInt32(data[24..28].Reverse().ToArray());
-    public uint Gap { get; private set; } = BitConverter.ToUInt32(data[28..32].Reverse().ToArray());
-    public string FileName { get; private set; } = Encoding.ASCII.GetString(data[32..64]).Replace("\0", "");
+    public const int EntrySize = 72;
 
-    public uint CopiesCount { get; } = BitConverter.ToUInt32(data[64..68].Reverse().ToArray());
+    public OperaFsEntry(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < EntrySize)
+            throw new ArgumentException("Invalid OperaFS directory entry size", nameof(data));
 
-    public uint Offset { get; } = BitConverter.ToUInt32(data[68..72].Reverse().ToArray());
+        Flags = BinaryPrimitives.ReadUInt32BigEndian(data[..4]);
+        Identifier = BinaryPrimitives.ReadUInt32BigEndian(data[4..8]);
+        EntryType = Encoding.ASCII.GetString(data[8..12]);
+        BlockSize = BinaryPrimitives.ReadUInt32BigEndian(data[12..16]);
+        ByteCount = BinaryPrimitives.ReadUInt32BigEndian(data[16..20]);
+        BlockCount = BinaryPrimitives.ReadUInt32BigEndian(data[20..24]);
+        Burst = BinaryPrimitives.ReadUInt32BigEndian(data[24..28]);
+        Gap = BinaryPrimitives.ReadUInt32BigEndian(data[28..32]);
+        FileName = Encoding.ASCII.GetString(data[32..64]).Replace("\0", "");
+        CopiesCount = BinaryPrimitives.ReadUInt32BigEndian(data[64..68]);
+        Offset = BinaryPrimitives.ReadUInt32BigEndian(data[68..72]);
+    }
+
+    public uint Flags { get; }
+
+    public uint Identifier { get; }
+
+    public string EntryType { get; }
+
+    public uint BlockSize { get; }
+
+    public uint ByteCount { get; }
+
+    public uint BlockCount { get; }
+
+    public uint Burst { get; }
+
+    public uint Gap { get; }
+
+    public string FileName { get; }
+
+    public uint CopiesCount { get; }
+
+    public uint Offset { get; }
 
     public bool IsFile()
     {
@@ -136,15 +171,5 @@ public class OperaFsEntry(byte[] data)
     public bool IsLastEntryInBlock()
     {
         return (Flags & 0x80000000) != 0;
-    }
-
-
-    public OperaFsDirectory AsDirectory(IDiscReader reader)
-    {
-        if (!IsDir()) throw new InvalidOperationException("Entry is not a directory");
-
-        reader.Seek(Offset);
-
-        return new OperaFsDirectory(reader, Offset);
     }
 }

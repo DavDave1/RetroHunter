@@ -1,3 +1,4 @@
+using DiskReader.BinCue;
 using DiskReader.Chd;
 using DiskReader.IsoFS;
 
