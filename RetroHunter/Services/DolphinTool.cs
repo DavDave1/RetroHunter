@@ -12,9 +12,11 @@ namespace RetroHunter.Services;
 public class DolphinTool(
     ILogger<DolphinTool> logger,
     string exePath,
-    IProcessRunner? processRunner = null) : ICompressService
+    IProcessRunner? processRunner = null,
+    IRomStorageService? romStorageService = null) : ICompressService
 {
     private readonly IProcessRunner _processRunner = processRunner ?? new SystemProcessRunner();
+    private readonly IRomStorageService _romStorageService = romStorageService ?? RomStorageService.Default;
 
     public async Task CompressRom(UserConfig config, Rom rom, IProgress<CompressProgress>? progress = null)
     {
@@ -26,7 +28,7 @@ public class DolphinTool(
         if (inputFile == null)
             throw new ArgumentException($"ROM {rom.RaName} is missing file");
 
-        var inputAbsPath = inputFile.AbsolutePath();
+        var inputAbsPath = _romStorageService.GetAbsolutePath(inputFile);
         var outFilePath = Path.ChangeExtension(inputFile.FilePath, ".rvz");
         var outAbsPath = Path.ChangeExtension(inputAbsPath, ".rvz");
 
@@ -46,7 +48,7 @@ public class DolphinTool(
         var outFullPath = Path.GetFullPath(outAbsPath);
         foreach (var file in rom.RomFiles)
         {
-            var absPath = file.AbsolutePath();
+            var absPath = _romStorageService.GetAbsolutePath(file);
             if (!string.Equals(Path.GetFullPath(absPath), outFullPath, StringComparison.OrdinalIgnoreCase)
                 && File.Exists(absPath))
             {

@@ -29,8 +29,14 @@ public class RomSetGeneratorResult
     public int RemovedRoms;
 }
 
-public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, ISettingsManager settingsManager)
+public class RomSetGenerator(
+    DbContext context,
+    MatcherFactory matcherFactory,
+    ISettingsManager settingsManager,
+    IRomStorageService? romStorageService = null)
 {
+    private readonly IRomStorageService _romStorageService = romStorageService ?? RomStorageService.Default;
+
     public async Task<RomSetGeneratorResult> GenerateSet(IProgress<RomSetGeneratorProgress> progress,
         CancellationToken cancellationToken)
     {
@@ -46,12 +52,14 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
 
     public Task GenerateFromPatchAsync(RomFile srcRomFile, Rom targetRom, string patchFile)
     {
-        return GenerateFromPatch(srcRomFile, targetRom, patchFile);
+        return GenerateFromPatch(srcRomFile, targetRom, patchFile, _romStorageService);
     }
 
-    public static async Task GenerateFromPatch(RomFile srcRomFile, Rom targetRom, string patchFile)
+    public static async Task GenerateFromPatch(RomFile srcRomFile, Rom targetRom, string patchFile,
+        IRomStorageService? romStorageService = null)
     {
-        using var romFileStream = srcRomFile.GetRomFileStream();
+        var storage = romStorageService ?? RomStorageService.Default;
+        using var romFileStream = storage.OpenStream(srcRomFile);
         romFileStream.Open(RomFileStream.OpenMode.ExtractToTempFile);
 
         using var srcStream = romFileStream.GetStream();
@@ -59,7 +67,7 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
         var targetRomName = targetRom.RaName;
         var tempRomFile = new RomFile { FilePath = targetRomName.TrimStart('/') };
         tempRomFile.SetParent(targetRom);
-        var targetRomPath = tempRomFile.AbsolutePath();
+        var targetRomPath = storage.GetAbsolutePath(tempRomFile);
 
         var targetDir = Path.GetDirectoryName(targetRomPath);
         if (!string.IsNullOrEmpty(targetDir)) Directory.CreateDirectory(targetDir);
@@ -76,12 +84,12 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
             throw;
         }
 
-        if (srcRomFile.IsCompressed())
+        if (storage.IsCompressed(srcRomFile))
         {
             tempRomFile.Crc32 = crc32;
             try
             {
-                tempRomFile.Compress();
+                storage.Compress(tempRomFile);
             }
             catch
             {
@@ -135,7 +143,7 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
             .SelectMany(s => s.Games)
             .SelectMany(g => g.Roms)
             .SelectMany(r => r.RomFiles)
-            .Select(rf => new FileInfo(rf.AbsolutePath()).FullName)
+            .Select(rf => _romStorageService.GetAbsolutePath(rf))
             .ToImmutableHashSet();
 
         // Iterate output dir recursively and move all files not linked to Roms to input

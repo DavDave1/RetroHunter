@@ -1,5 +1,6 @@
 using RetroHunter.Models;
 using RetroHunter.Persistence;
+using RetroHunter.Services;
 using static RetroHunter.Models.GameSystemData;
 
 namespace RetroHunter.Tests.PersistenceTests;
@@ -40,7 +41,7 @@ public class DbContextDirMigrationTests : IDisposable
         foreach (var relPath in relPaths)
         {
             var rf = rom.AddRomFile(relPath, 1234);
-            var fullPath = rf.AbsolutePath();
+            var fullPath = RomPathResolver.GetAbsolutePath(rf);
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
             File.WriteAllText(fullPath, relPath);
         }
@@ -64,17 +65,17 @@ public class DbContextDirMigrationTests : IDisposable
         Assert.Equal(DirStructureStyle.EmuDeck, context.UserConfig.DirStructureStyle);
         Assert.False(context.ValidateRoms());
 
-        Assert.True(gbaRom.Exists());
-        Assert.True(snesRom.Exists());
-        Assert.True(psxRom.Exists());
-        Assert.True(ndsRom.Exists());
-        Assert.True(dsiRom.Exists());
+        Assert.True(RomStorageService.Default.Exists(gbaRom));
+        Assert.True(RomStorageService.Default.Exists(snesRom));
+        Assert.True(RomStorageService.Default.Exists(psxRom));
+        Assert.True(RomStorageService.Default.Exists(ndsRom));
+        Assert.True(RomStorageService.Default.Exists(dsiRom));
 
-        Assert.Equal(Path.Combine(_tempDir, "gba", "Metroid Fusion.gba"), gbaRom.RomFiles[0].AbsolutePath());
-        Assert.Equal(Path.Combine(_tempDir, "snes", "Chrono Trigger.sfc"), snesRom.RomFiles[0].AbsolutePath());
-        Assert.Equal(Path.Combine(_tempDir, "psx", "FF7", "disc1.cue"), psxRom.RomFiles[0].AbsolutePath());
-        Assert.Equal(Path.Combine(_tempDir, "nds", "Pokemon Platinum.nds"), ndsRom.RomFiles[0].AbsolutePath());
-        Assert.Equal(Path.Combine(_tempDir, "nds", "Shantae.nds"), dsiRom.RomFiles[0].AbsolutePath());
+        Assert.Equal(Path.Combine(_tempDir, "gba", "Metroid Fusion.gba"), RomPathResolver.GetAbsolutePath(gbaRom.RomFiles[0]));
+        Assert.Equal(Path.Combine(_tempDir, "snes", "Chrono Trigger.sfc"), RomPathResolver.GetAbsolutePath(snesRom.RomFiles[0]));
+        Assert.Equal(Path.Combine(_tempDir, "psx", "FF7", "disc1.cue"), RomPathResolver.GetAbsolutePath(psxRom.RomFiles[0]));
+        Assert.Equal(Path.Combine(_tempDir, "nds", "Pokemon Platinum.nds"), RomPathResolver.GetAbsolutePath(ndsRom.RomFiles[0]));
+        Assert.Equal(Path.Combine(_tempDir, "nds", "Shantae.nds"), RomPathResolver.GetAbsolutePath(dsiRom.RomFiles[0]));
 
         Assert.False(Directory.Exists(Path.Combine(_tempDir, "Game Boy Advance")));
         Assert.False(Directory.Exists(Path.Combine(_tempDir, "PlayStation")));
@@ -97,15 +98,15 @@ public class DbContextDirMigrationTests : IDisposable
         Assert.Equal(DirStructureStyle.Retroachievements, context.UserConfig.DirStructureStyle);
         Assert.False(context.ValidateRoms());
 
-        Assert.True(gbaRom.Exists());
-        Assert.True(snesRom.Exists());
-        Assert.True(ndsRom.Exists());
-        Assert.True(dsiRom.Exists());
+        Assert.True(RomStorageService.Default.Exists(gbaRom));
+        Assert.True(RomStorageService.Default.Exists(snesRom));
+        Assert.True(RomStorageService.Default.Exists(ndsRom));
+        Assert.True(RomStorageService.Default.Exists(dsiRom));
 
-        Assert.Equal(Path.Combine(_tempDir, "Game Boy Advance", "Metroid Fusion.gba"), gbaRom.RomFiles[0].AbsolutePath());
-        Assert.Equal(Path.Combine(_tempDir, "SNES", "Chrono Trigger.sfc"), snesRom.RomFiles[0].AbsolutePath());
-        Assert.Equal(Path.Combine(_tempDir, "Nintendo DS", "Pokemon Platinum.nds"), ndsRom.RomFiles[0].AbsolutePath());
-        Assert.Equal(Path.Combine(_tempDir, "Nintendo DSi", "Shantae.nds"), dsiRom.RomFiles[0].AbsolutePath());
+        Assert.Equal(Path.Combine(_tempDir, "Game Boy Advance", "Metroid Fusion.gba"), RomPathResolver.GetAbsolutePath(gbaRom.RomFiles[0]));
+        Assert.Equal(Path.Combine(_tempDir, "SNES", "Chrono Trigger.sfc"), RomPathResolver.GetAbsolutePath(snesRom.RomFiles[0]));
+        Assert.Equal(Path.Combine(_tempDir, "Nintendo DS", "Pokemon Platinum.nds"), RomPathResolver.GetAbsolutePath(ndsRom.RomFiles[0]));
+        Assert.Equal(Path.Combine(_tempDir, "Nintendo DSi", "Shantae.nds"), RomPathResolver.GetAbsolutePath(dsiRom.RomFiles[0]));
 
         Assert.False(Directory.Exists(Path.Combine(_tempDir, "gba")));
         Assert.False(Directory.Exists(Path.Combine(_tempDir, "nds")));
@@ -128,7 +129,7 @@ public class DbContextDirMigrationTests : IDisposable
         context.MigrateDirStructure(DirStructureStyle.Retroachievements, DirStructureStyle.EmuDeck);
 
         Assert.False(context.ValidateRoms());
-        Assert.True(romInUpper.Exists());
+        Assert.True(RomStorageService.Default.Exists(romInUpper));
         Assert.True(File.Exists(existingFile));
         Assert.False(Directory.Exists(Path.Combine(_tempDir, "SNES")));
     }

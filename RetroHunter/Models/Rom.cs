@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Linq;
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace RetroHunter.Models;
@@ -15,16 +14,6 @@ public class Rom : ModelBase
     public string RaName { get; set; } = string.Empty;
 
     [JsonIgnore] public Game? Game => Parent != null ? (Game)Parent : null;
-
-    public long GetSize()
-    {
-        return Game == null ? 0 : RomFiles.Sum(rf => rf.GetSize());
-    }
-
-    public bool Exists()
-    {
-        return Game != null && RomFiles.Count > 0 && RomFiles.All(rf => rf.Exists());
-    }
 
     public RomFile AddRomFile(string filePath, uint crc32)
     {

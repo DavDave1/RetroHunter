@@ -224,7 +224,7 @@ public class RomSetGeneratorTests : IDisposable
         Assert.Equal("upper.ZIP", added.FilePath);
         Assert.False(added.FilePath.StartsWith('/'));
         Assert.Equal(expectedEntryCrc, added.Crc32);
-        Assert.True(added.Exists());
+        Assert.True(RomStorageService.Default.Exists(added));
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public class RomSetGeneratorTests : IDisposable
 
         foreach (var relPath in expectedPaths)
         {
-            Assert.Contains(ps1Rom.RomFiles, rf => rf.FilePath == relPath && rf.Exists());
+            Assert.Contains(ps1Rom.RomFiles, rf => rf.FilePath == relPath && RomStorageService.Default.Exists(rf));
             Assert.True(File.Exists(Path.Combine(_outputDir, ps1DirName, relPath)));
         }
     }
