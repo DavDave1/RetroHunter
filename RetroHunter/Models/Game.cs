@@ -1,6 +1,5 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace RetroHunter.Models;
@@ -33,12 +32,6 @@ public class Game : ModelBase
     [JsonIgnore] public GameSystem? GameSystem => Parent != null ? (GameSystem)Parent : null;
 
     [JsonIgnore] public Ra2DatModel? Root { get; private set; }
-
-    public bool HasValidRom()
-    {
-        return Roms.Any(r => r.Exists());
-    }
-
 
     public void InitParents(Ra2DatModel root, ModelBase parent)
     {

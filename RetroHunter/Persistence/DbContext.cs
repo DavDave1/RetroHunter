@@ -1,25 +1,30 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using RetroHunter.Models;
-using RetroHunter.Utils;
+using RetroHunter.Services;
 
 namespace RetroHunter.Persistence;
 
-public class DbContext
+public class DbContext : IDbContext
 {
+    private readonly IDirStructureMigrator _dirStructureMigrator;
     private readonly JsonSerializerOptions _options = new()
     {
         WriteIndented = true
     };
 
+    private readonly IRomStorageService _romStorageService;
+
     private Ra2DatModel _model = new();
 
-    public DbContext()
+    public DbContext(IDirStructureMigrator? dirStructureMigrator = null, IRomStorageService? romStorageService = null)
     {
+        _dirStructureMigrator = dirStructureMigrator ?? new DirStructureMigrator();
+        _romStorageService = romStorageService ?? RomStorageService.Default;
         _model.InitGameSystems();
         _model.InitParents();
     }
@@ -44,7 +49,11 @@ public class DbContext
 
     public Dictionary<string, Rom> GetRomsDictionary()
     {
-        return _model.Systems.SelectMany(s => s.Games).SelectMany(g => g.Roms).ToDictionary(r => r.Hash, r => r);
+        var dictionary = new Dictionary<string, Rom>();
+        foreach (var rom in _model.Systems.SelectMany(s => s.Games).SelectMany(g => g.Roms))
+            dictionary.TryAdd(rom.Hash, rom);
+
+        return dictionary;
     }
 
     public async Task LoadModelAsync(string modelFilePath, bool newProject)
@@ -62,18 +71,55 @@ public class DbContext
             var modelChanged = _model.InitGameSystems();
             _model.InitParents();
 
-            modelChanged |= MigrationFactory.ExecuteAll(_model);
             if (modelChanged) await SaveChangesAsync();
         }
     }
 
     public async Task SaveChangesAsync()
     {
-        if (FilePath == string.Empty) throw new InvalidOperationException("Model file path not set");
+        if (string.IsNullOrEmpty(FilePath)) throw new InvalidOperationException("Model file path not set");
 
-        await using var fileStream = File.Create(FilePath);
+        var fullPath = Path.GetFullPath(FilePath);
+        var directory = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
 
-        await JsonSerializer.SerializeAsync(fileStream, _model, _options);
+        var tempFilePath = Path.Combine(
+            string.IsNullOrEmpty(directory) ? "." : directory,
+            $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            await using (var fileStream = new FileStream(
+                             tempFilePath,
+                             FileMode.CreateNew,
+                             FileAccess.Write,
+                             FileShare.None,
+                             bufferSize: 4096,
+                             useAsync: true))
+            {
+                await JsonSerializer.SerializeAsync(fileStream, _model, _options);
+                await fileStream.FlushAsync();
+            }
+
+            File.Move(tempFilePath, fullPath, overwrite: true);
+        }
+        catch
+        {
+            if (File.Exists(tempFilePath))
+            {
+                try
+                {
+                    File.Delete(tempFilePath);
+                }
+                catch
+                {
+                    // Best-effort cleanup so the original exception is preserved.
+                }
+            }
+
+            throw;
+        }
     }
 
     public void SyncSystems(IEnumerable<GameSystem> raSystems)
@@ -102,7 +148,7 @@ public class DbContext
             .Where(r => r.RomFiles.Count > 0);
 
         foreach (var rom in roms)
-            if (!rom.Exists())
+            if (!_romStorageService.Exists(rom))
             {
                 rom.RomFiles.Clear();
                 dataChanged = true;
@@ -113,127 +159,6 @@ public class DbContext
 
     public void MigrateDirStructure(DirStructureStyle oldStyle, DirStructureStyle newStyle)
     {
-        if (oldStyle == newStyle) return;
-
-        var outputDir = UserConfig.OutputRomsDirectory;
-        if (!string.IsNullOrWhiteSpace(outputDir) && Directory.Exists(outputDir))
-        {
-            var systems = GetSystems().ToList();
-            var oldDirCounts = systems
-                .GroupBy(s => s.GetDirName(oldStyle), StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-
-            var existingDirNames = Directory.EnumerateDirectories(outputDir)
-                .Select(Path.GetFileName)
-                .Where(n => n != null)
-                .Select(n => n!)
-                .ToHashSet(StringComparer.Ordinal);
-
-            // First pass: split shared source directories (e.g. EmuDeck "nds" -> "Nintendo DS" + "Nintendo DSi")
-            // by moving each system's tracked ROM files into its target directory.
-            foreach (var system in systems)
-            {
-                var oldDirName = system.GetDirName(oldStyle);
-                var newDirName = system.GetDirName(newStyle);
-                if (oldDirName == newDirName || oldDirCounts[oldDirName] <= 1) continue;
-
-                if (!existingDirNames.Contains(oldDirName)) continue;
-
-                var oldDirPath = Path.Combine(outputDir, oldDirName);
-                var newDirPath = Path.Combine(outputDir, newDirName);
-
-                MoveSystemRomFiles(system, oldDirPath, newDirPath);
-                existingDirNames.Add(newDirName);
-            }
-
-            foreach (var (oldDirName, count) in oldDirCounts)
-            {
-                if (count <= 1 || !existingDirNames.Contains(oldDirName)) continue;
-
-                var oldDirPath = Path.Combine(outputDir, oldDirName);
-                var oldDirInfo = new DirectoryInfo(oldDirPath);
-                oldDirInfo.CleanEmptySubdirs();
-                if (oldDirInfo.IsEmptyRecursive())
-                {
-                    oldDirInfo.Delete(true);
-                    existingDirNames.Remove(oldDirName);
-                }
-            }
-
-            // Second pass: rename unique source directories or merge when target already exists
-            // (e.g. "Nintendo DS" + "Nintendo DSi" -> "nds", or case-only renames like "SNES" <-> "snes").
-            foreach (var system in systems)
-            {
-                var oldDirName = system.GetDirName(oldStyle);
-                var newDirName = system.GetDirName(newStyle);
-                if (oldDirName == newDirName || oldDirCounts[oldDirName] > 1) continue;
-
-                if (!existingDirNames.Contains(oldDirName)) continue;
-
-                var oldDirPath = Path.Combine(outputDir, oldDirName);
-                var newDirPath = Path.Combine(outputDir, newDirName);
-                var isCaseOnlyRename = string.Equals(oldDirName, newDirName, StringComparison.OrdinalIgnoreCase);
-
-                if (existingDirNames.Contains(newDirName))
-                {
-                    MergeDirectory(oldDirPath, newDirPath);
-                    existingDirNames.Remove(oldDirName);
-                }
-                else if (isCaseOnlyRename)
-                {
-                    var tempDirPath = FileUtils.UniquePath(Path.Combine(outputDir, $".tmp_{Guid.NewGuid():N}"));
-                    Directory.Move(oldDirPath, tempDirPath);
-                    Directory.Move(tempDirPath, newDirPath);
-                    existingDirNames.Remove(oldDirName);
-                    existingDirNames.Add(newDirName);
-                }
-                else
-                {
-                    Directory.Move(oldDirPath, newDirPath);
-                    existingDirNames.Remove(oldDirName);
-                    existingDirNames.Add(newDirName);
-                }
-            }
-        }
-
-        UserConfig.DirStructureStyle = newStyle;
-    }
-
-    private static void MoveSystemRomFiles(GameSystem system, string oldDirPath, string newDirPath)
-    {
-        var romFiles = system.Games
-            .SelectMany(g => g.Roms)
-            .SelectMany(r => r.RomFiles);
-
-        foreach (var romFile in romFiles)
-        {
-            var sourcePath = Path.Combine(oldDirPath, romFile.FilePath);
-            if (!File.Exists(sourcePath)) continue;
-
-            var destPath = Path.Combine(newDirPath, romFile.FilePath);
-            var destDir = Path.GetDirectoryName(destPath);
-            if (!string.IsNullOrEmpty(destDir)) Directory.CreateDirectory(destDir);
-
-            if (!File.Exists(destPath)) File.Move(sourcePath, destPath);
-        }
-    }
-
-    private static void MergeDirectory(string sourceDir, string destDir)
-    {
-        Directory.CreateDirectory(destDir);
-
-        foreach (var filePath in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
-        {
-            var relativePath = Path.GetRelativePath(sourceDir, filePath);
-            var destFilePath = Path.Combine(destDir, relativePath);
-            var destFileDir = Path.GetDirectoryName(destFilePath);
-            if (!string.IsNullOrEmpty(destFileDir)) Directory.CreateDirectory(destFileDir);
-
-            if (!File.Exists(destFilePath)) File.Move(filePath, destFilePath);
-        }
-
-        var sourceDirInfo = new DirectoryInfo(sourceDir);
-        sourceDirInfo.CleanEmptySubdirs();
-        if (sourceDirInfo.IsEmptyRecursive()) sourceDirInfo.Delete(true);
+        _dirStructureMigrator.Migrate(UserConfig, GetSystems(), oldStyle, newStyle);
     }
 }

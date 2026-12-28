@@ -28,7 +28,7 @@ public partial class RomViewModel : TreeViewItemModel
         Title = rom.RaName;
         _mainVm = mainVm;
         Parent = parent;
-        IsRomValid = Rom.Exists();
+        IsRomValid = _mainVm.RomStorage.Exists(Rom);
         IsRomLinked = Rom.RomFiles.Count > 0;
     }
 
@@ -39,7 +39,7 @@ public partial class RomViewModel : TreeViewItemModel
     private async Task ApplyPatch()
     {
         await _mainVm.ApplyPatch(this);
-        IsRomValid = Rom.Exists();
+        IsRomValid = _mainVm.RomStorage.Exists(Rom);
         IsRomLinked = Rom.RomFiles.Count > 0;
         Parent.UpdateStatus();
     }
@@ -48,7 +48,7 @@ public partial class RomViewModel : TreeViewItemModel
     private async Task Compress()
     {
         await _mainVm.Compress(Rom);
-        IsRomValid = Rom.Exists();
+        IsRomValid = _mainVm.RomStorage.Exists(Rom);
         IsRomLinked = Rom.RomFiles.Count > 0;
         Parent.UpdateStatus();
     }
@@ -56,7 +56,7 @@ public partial class RomViewModel : TreeViewItemModel
     [RelayCommand]
     private async Task OpenInExplorer()
     {
-        var romDir = new FileInfo(Rom.RomFiles.First().AbsolutePath()).Directory;
+        var romDir = new FileInfo(_mainVm.RomStorage.GetAbsolutePath(Rom.RomFiles.First())).Directory;
         if (romDir != null) await App.MainWindow().Launcher.LaunchDirectoryInfoAsync(romDir);
     }
 
@@ -65,7 +65,7 @@ public partial class RomViewModel : TreeViewItemModel
     {
         try
         {
-            Rom.RomFiles.ForEach(rf => FileUtils.MoveToTrash(rf.AbsolutePath()));
+            Rom.RomFiles.ForEach(rf => FileUtils.MoveToTrash(_mainVm.RomStorage.GetAbsolutePath(rf)));
             Rom.RomFiles = [];
             IsRomLinked = false;
             IsRomValid = false;

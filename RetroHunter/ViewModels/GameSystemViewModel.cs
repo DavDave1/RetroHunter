@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RetroHunter.Models;
@@ -47,6 +47,6 @@ public partial class GameSystemViewModel : TreeViewItemModel
 
     private int GetValidGamesCount()
     {
-        return Games.Where(g => g.Game.HasValidRom()).Count();
+        return Games.Where(g => _mainVm.RomStorage.HasValidRom(g.Game)).Count();
     }
 }

@@ -10,7 +10,11 @@ using RomPatcher;
 
 namespace RetroHunter.Services;
 
-public class Chdman(ILogger? logger, string exePath, IProcessRunner? processRunner = null) : ICompressService
+public class Chdman(
+    ILogger? logger,
+    string exePath,
+    IProcessRunner? processRunner = null,
+    IRomStorageService? romStorageService = null) : ICompressService
 {
     public enum CompressType
     {
@@ -19,6 +23,7 @@ public class Chdman(ILogger? logger, string exePath, IProcessRunner? processRunn
     }
 
     private readonly IProcessRunner _processRunner = processRunner ?? new SystemProcessRunner();
+    private readonly IRomStorageService _romStorageService = romStorageService ?? RomStorageService.Default;
 
     public async Task CompressRom(UserConfig config, Rom rom, IProgress<CompressProgress>? progress = null)
     {
@@ -39,7 +44,7 @@ public class Chdman(ILogger? logger, string exePath, IProcessRunner? processRunn
         if (inputFile == null)
             throw new ArgumentException("Unsupported input");
 
-        var inputAbsPath = inputFile.AbsolutePath();
+        var inputAbsPath = _romStorageService.GetAbsolutePath(inputFile);
         var outFilePath = Path.ChangeExtension(inputFile.FilePath, ".chd");
         var outAbsPath = Path.ChangeExtension(inputAbsPath, ".chd");
 
@@ -59,7 +64,7 @@ public class Chdman(ILogger? logger, string exePath, IProcessRunner? processRunn
         var outFullPath = Path.GetFullPath(outAbsPath);
         foreach (var file in rom.RomFiles)
         {
-            var absPath = file.AbsolutePath();
+            var absPath = _romStorageService.GetAbsolutePath(file);
             if (!string.Equals(Path.GetFullPath(absPath), outFullPath, StringComparison.OrdinalIgnoreCase)
                 && File.Exists(absPath))
             {

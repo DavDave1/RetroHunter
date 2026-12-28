@@ -42,8 +42,11 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty] private GameSystemViewModel? _selectedSystem;
 
+    protected IRomStorageService _romStorageService = RomStorageService.Default;
     protected IServiceProvider _serviceProvier = null!;
     protected ISettingsManager _settingsManager = null!;
+
+    public IRomStorageService RomStorage => _romStorageService;
 
     [ObservableProperty] private string _statusMessage = string.Empty;
 
@@ -58,6 +61,7 @@ public partial class MainViewModel : ViewModelBase
         _dbContext = serviceProvider.GetService<DbContext>()!;
         _raClient = serviceProvider.GetService<RaClient>()!;
         _settingsManager = serviceProvider.GetService<ISettingsManager>()!;
+        _romStorageService = serviceProvider.GetService<IRomStorageService>() ?? RomStorageService.Default;
 
         var systems = _dbContext.GetSystems().ToList();
         var companyList = new ObservableCollection<GameSystemCompanyViewModel>();
@@ -337,7 +341,7 @@ public partial class MainViewModel : ViewModelBase
                         FilePath = result.ElementAt(0).Path.LocalPath
                     };
 
-                    using var romFileStream = rf.GetRomFileStream();
+                    using var romFileStream = _romStorageService.OpenStream(rf);
                     romFileStream.Open(RomFileStream.OpenMode.StreamCompressed);
 
                     var crc32 = await romFileStream.GetCrc32();
@@ -355,7 +359,7 @@ public partial class MainViewModel : ViewModelBase
             }
 
             progress.SetMessage("Applying patch...");
-            await RomSetGenerator.GenerateFromPatch(sourceRomFile, rom, patchFile);
+            await RomSetGenerator.GenerateFromPatch(sourceRomFile, rom, patchFile, _romStorageService);
             await _dbContext.SaveChangesAsync();
 
             await App.ShowInfo("Patch applied", $"Succesfully created {rom.RaName} from patch");
@@ -375,14 +379,14 @@ public partial class MainViewModel : ViewModelBase
 
         try
         {
-            var sizeBefore = rom.GetSize();
+            var sizeBefore = _romStorageService.GetSize(rom);
 
             var compressor = compressFactory.CreateCompressService(_settingsManager.Settings, rom);
 
             await compressor.CompressRom(_dbContext.UserConfig, rom, progress);
             await _dbContext.SaveChangesAsync();
 
-            var ratio = 100 * rom.GetSize() / (float)sizeBefore;
+            var ratio = 100 * _romStorageService.GetSize(rom) / (float)sizeBefore;
             await App.ShowInfo("ROM compression completed",
                 $"ROM {rom.RaName} compressed successfully.\nCompression ratio: {ratio:F1}");
         }

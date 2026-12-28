@@ -48,7 +48,7 @@ public class CompressionServicesTests : IDisposable
         foreach (var relPath in relPaths)
         {
             var rf = rom.AddRomFile(relPath, 0x12345678);
-            var fullPath = rf.AbsolutePath();
+            var fullPath = RomPathResolver.GetAbsolutePath(rf);
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
             File.WriteAllBytes(fullPath, Encoding.UTF8.GetBytes($"original:{relPath}"));
         }
@@ -65,8 +65,8 @@ public class CompressionServicesTests : IDisposable
         const string binRelPath = "my.cue.dir/Game (USA).bin";
         var (config, rom) = CreateRom(GameSystemType.PlayStation, "Game (USA)", cueRelPath, binRelPath);
 
-        var cueAbsPath = rom.RomFiles[0].AbsolutePath();
-        var binAbsPath = rom.RomFiles[1].AbsolutePath();
+        var cueAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[0]);
+        var binAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[1]);
         var expectedOutRelPath = Path.ChangeExtension(cueRelPath, ".chd");
         var expectedOutAbsPath = Path.ChangeExtension(cueAbsPath, ".chd");
 
@@ -99,7 +99,7 @@ public class CompressionServicesTests : IDisposable
 
         var onlyFile = Assert.Single(rom.RomFiles);
         Assert.Equal(expectedOutRelPath, onlyFile.FilePath);
-        Assert.Equal(expectedOutAbsPath, onlyFile.AbsolutePath());
+        Assert.Equal(expectedOutAbsPath, RomPathResolver.GetAbsolutePath(onlyFile));
         Assert.Equal(ComputeExpectedCrc32(fakeOutputBytes), onlyFile.Crc32);
         Assert.Equal([50.5f, 100f], reports);
     }
@@ -110,7 +110,7 @@ public class CompressionServicesTests : IDisposable
         const string isoRelPath = "Disc (USA).iso";
         var (config, rom) = CreateRom(GameSystemType.PlayStation2, "Disc (USA)", isoRelPath);
 
-        var isoAbsPath = rom.RomFiles[0].AbsolutePath();
+        var isoAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[0]);
         var expectedOutAbsPath = Path.ChangeExtension(isoAbsPath, ".chd");
         var fakeOutputBytes = Encoding.UTF8.GetBytes("fake-dvd-chd");
 
@@ -139,8 +139,8 @@ public class CompressionServicesTests : IDisposable
         const string binRelPath = "Fail.bin";
         var (config, rom) = CreateRom(GameSystemType.PlayStation, "Fail", cueRelPath, binRelPath);
 
-        var cueAbsPath = rom.RomFiles[0].AbsolutePath();
-        var binAbsPath = rom.RomFiles[1].AbsolutePath();
+        var cueAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[0]);
+        var binAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[1]);
         var reports = new List<float>();
 
         var runner = new FakeProcessRunner((_, _, _, onStderr) =>
@@ -164,8 +164,8 @@ public class CompressionServicesTests : IDisposable
     public async Task Chdman_CompressRom_MissingOutputFile_ThrowsAndPreservesOriginals()
     {
         var (config, rom) = CreateRom(GameSystemType.PlayStation, "MissingOut", "MissingOut.cue", "MissingOut.bin");
-        var cueAbsPath = rom.RomFiles[0].AbsolutePath();
-        var binAbsPath = rom.RomFiles[1].AbsolutePath();
+        var cueAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[0]);
+        var binAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[1]);
 
         var runner = new FakeProcessRunner((_, _, _, _) => 0);
         var chdman = new Chdman(NullLogger.Instance, _fakeExePath, runner);
@@ -215,7 +215,7 @@ public class CompressionServicesTests : IDisposable
         const string isoRelPath = "my.iso.dir/Game (USA).iso.v1.iso";
         var (config, rom) = CreateRom(GameSystemType.GameCube, "Game (USA)", isoRelPath);
 
-        var isoAbsPath = rom.RomFiles[0].AbsolutePath();
+        var isoAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[0]);
         var expectedOutRelPath = Path.ChangeExtension(isoRelPath, ".rvz");
         var expectedOutAbsPath = Path.ChangeExtension(isoAbsPath, ".rvz");
 
@@ -247,7 +247,7 @@ public class CompressionServicesTests : IDisposable
 
         var onlyFile = Assert.Single(rom.RomFiles);
         Assert.Equal(expectedOutRelPath, onlyFile.FilePath);
-        Assert.Equal(expectedOutAbsPath, onlyFile.AbsolutePath());
+        Assert.Equal(expectedOutAbsPath, RomPathResolver.GetAbsolutePath(onlyFile));
         Assert.Equal(ComputeExpectedCrc32(fakeOutputBytes), onlyFile.Crc32);
         Assert.Equal([0f, 100f], reports);
     }
@@ -256,7 +256,7 @@ public class CompressionServicesTests : IDisposable
     public async Task DolphinTool_CompressRom_ProcessFailure_ThrowsWithoutReporting100OrDeletingOriginal()
     {
         var (config, rom) = CreateRom(GameSystemType.GameCube, "FailGC", "FailGC.iso");
-        var isoAbsPath = rom.RomFiles[0].AbsolutePath();
+        var isoAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[0]);
         var reports = new List<float>();
 
         var runner = new FakeProcessRunner((_, _, _, _) => 2);
@@ -276,7 +276,7 @@ public class CompressionServicesTests : IDisposable
     public async Task DolphinTool_CompressRom_MissingOutputFile_ThrowsAndPreservesOriginal()
     {
         var (config, rom) = CreateRom(GameSystemType.Wii, "MissingRvz", "MissingRvz.iso");
-        var isoAbsPath = rom.RomFiles[0].AbsolutePath();
+        var isoAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[0]);
 
         var runner = new FakeProcessRunner((_, _, _, _) => 0);
         var dolphinTool = new DolphinTool(NullLogger<DolphinTool>.Instance, _fakeExePath, runner);
@@ -291,7 +291,7 @@ public class CompressionServicesTests : IDisposable
     public async Task DolphinTool_CompressRom_SameOutputPath_DoesNotDeleteOutput()
     {
         var (config, rom) = CreateRom(GameSystemType.GameCube, "AlreadyRvz", "AlreadyRvz.rvz");
-        var rvzAbsPath = rom.RomFiles[0].AbsolutePath();
+        var rvzAbsPath = RomPathResolver.GetAbsolutePath(rom.RomFiles[0]);
         var updatedBytes = Encoding.UTF8.GetBytes("recompressed-rvz");
 
         var runner = new FakeProcessRunner((_, _, _, _) =>
