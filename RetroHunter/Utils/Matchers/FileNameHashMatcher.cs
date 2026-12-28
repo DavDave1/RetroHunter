@@ -12,10 +12,15 @@ public class FileNameHashMatcher(GameSystem system, Dictionary<string, Rom> roms
 {
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
-        var baseName = Path.GetFileNameWithoutExtension(file.Name);
+        return FindRom(file.Name, file.FullName);
+    }
+
+    public (Rom?, List<string>) FindRom(string fileName, string? fullPath = null)
+    {
+        var baseName = Path.GetFileNameWithoutExtension(fileName);
 
         var hash = Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(baseName)));
 
-        return (MatchRomByHash(hash), [file.FullName]);
+        return (MatchRomByHash(hash), [fullPath ?? fileName]);
     }
 }

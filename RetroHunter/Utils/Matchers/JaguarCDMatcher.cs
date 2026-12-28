@@ -8,17 +8,22 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class JaguarCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+public class JaguarCDMatcher(
+    GameSystem system,
+    Dictionary<string, Rom> romsDictionary,
+    MatcherCache? cache = null,
+    IDiskImageFactory? diskImageFactory = null)
     : MatcherBase(system, romsDictionary, cache)
 {
     private static readonly string HEADER_ID = "ATARI APPROVED DATA HEADER ATRI ";
     private static readonly string HEADER_ID_BS = "TARA IPARPVODED TA AEHDAREA RT I";
+    private readonly IDiskImageFactory _diskImageFactory = diskImageFactory ?? DiskImageFactory.Default;
 
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
         if (!MatchesExtension(file)) return (null, [file.FullName]);
 
-        using var cdImage = new DiskImage(file.FullName, DiskImage.ReadMode.TreatAudioTracksAsData);
+        using var cdImage = _diskImageFactory.Open(file.FullName, DiskImage.ReadMode.TreatAudioTracksAsData);
 
         var buffer = new byte[2352];
         if (!cdImage.ReadDataRaw(buffer, 0, 0, 2)) return (null, [file.FullName]);

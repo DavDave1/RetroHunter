@@ -3,21 +3,25 @@ using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using DiskReader;
 using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class DreamcastMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+public class DreamcastMatcher(
+    GameSystem system,
+    Dictionary<string, Rom> romsDictionary,
+    MatcherCache? cache = null,
+    IDiskImageFactory? diskImageFactory = null)
     : MatcherBase(system, romsDictionary, cache)
 {
     private static readonly string DC_IDENTIFIER = "SEGA SEGAKATANA ";
+    private readonly IDiskImageFactory _diskImageFactory = diskImageFactory ?? DiskImageFactory.Default;
 
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
         if (!MatchesExtension(file)) return (null, [file.FullName]);
 
-        using var cdImage = new DiskImage(file.FullName);
+        using var cdImage = _diskImageFactory.Open(file.FullName);
 
         var volumeHeader = cdImage.GetVolumeHeader();
 
