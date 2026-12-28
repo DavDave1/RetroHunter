@@ -9,7 +9,8 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class Ps1Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
+public class Ps1Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {

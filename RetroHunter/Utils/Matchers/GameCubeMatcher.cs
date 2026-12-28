@@ -9,8 +9,12 @@ using RetroHunter.Models;
 namespace RetroHunter.Utils.Matchers;
 
 // From https://github.com/RetroAchievements/rcheevos/blob/cd90a87e50458a1520b6eb46d4b2eb97661ad1e1/src/rhash/hash.c#L2287
-public class GameCubeMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, string dolphinToolExe)
-    : MatcherBase(system, romsDictionary)
+public class GameCubeMatcher(
+    GameSystem system,
+    Dictionary<string, Rom> romsDictionary,
+    string dolphinToolExe,
+    MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
     private const int BASE_HEADER_SIZE = 0x2440;
     private const int APPLOADER_HEADER_SIZE = 0x20;

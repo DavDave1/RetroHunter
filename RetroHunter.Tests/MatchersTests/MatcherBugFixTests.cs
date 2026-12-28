@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using RetroHunter.Models;
+using RetroHunter.Services;
 using RetroHunter.Utils.Matchers;
 using static RetroHunter.Models.GameSystemData;
 
@@ -352,5 +353,94 @@ public class MatcherBugFixTests : IDisposable
 
         File.Delete(path);
         Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void Md5Matcher_SharedMatcherCache_ReusesCachedHashAcrossSystemsWithinScan()
+    {
+        var path = WriteTempFile("shared.bin", [1, 2, 3, 4]);
+        var updatedContent = new byte[] { 5, 6, 7, 8 };
+        var updatedHash = Convert.ToHexStringLower(MD5.HashData(updatedContent));
+
+        var (arcadiaSystem, arcadiaDict, _) = CreateSystemWithRom(GameSystemType.Arcadia2001, updatedHash);
+        var (channelFSystem, channelFDict, expectedChannelFRom) =
+            CreateSystemWithRom(GameSystemType.FairchildChannelF, updatedHash);
+
+        var scanCache = new MatcherCache();
+        var firstMatcher = new Md5Matcher(arcadiaSystem, arcadiaDict, scanCache);
+        var (firstResult, _) = firstMatcher.FindRom(new FileInfo(path));
+        Assert.Null(firstResult);
+        Assert.True(scanCache.Md5Hashes.ContainsKey(path));
+
+        // Overwrite file: a matcher sharing the same scan cache must reuse the cached hash
+        File.WriteAllBytes(path, updatedContent);
+        var secondMatcherSameScan = new Md5Matcher(channelFSystem, channelFDict, scanCache);
+        var (sameScanResult, _) = secondMatcherSameScan.FindRom(new FileInfo(path));
+        Assert.Null(sameScanResult);
+
+        // A new scan cache must re-hash and match the updated file
+        var newScanCache = new MatcherCache();
+        var matcherNewScan = new Md5Matcher(channelFSystem, channelFDict, newScanCache);
+        var (newScanResult, _) = matcherNewScan.FindRom(new FileInfo(path));
+        Assert.Same(expectedChannelFRom, newScanResult);
+    }
+
+    [Fact]
+    public void ArchiveInnerExtensionCache_SharedMatcherCache_ReusesCachedExtensionAcrossSystemsWithinScan()
+    {
+        var romBytes = Encoding.ASCII.GetBytes("GB_ROM_CONTENT");
+        var expectedHash = Convert.ToHexStringLower(MD5.HashData(romBytes));
+        var path = WriteTempZip("shared_archive.zip", "wrong.txt", romBytes);
+
+        var (atariSystem, atariDict, _) = CreateSystemWithRom(GameSystemType.Atari2600, expectedHash);
+        var (gbSystem, gbDict, expectedGbRom) = CreateSystemWithRom(GameSystemType.GameBoy, expectedHash);
+
+        var scanCache = new MatcherCache();
+        var firstMatcher = new Md5Matcher(atariSystem, atariDict, scanCache);
+        var (firstResult, _) = firstMatcher.FindRom(new FileInfo(path));
+        Assert.Null(firstResult);
+        Assert.Equal(".txt", scanCache.ArchiveInnerExtensions[path]);
+
+        // Replace zip contents: a matcher sharing the same scan cache must reuse the cached inner extension
+        File.Delete(path);
+        WriteTempZip("shared_archive.zip", "game.gb", romBytes);
+
+        var secondMatcherSameScan = new Md5Matcher(gbSystem, gbDict, scanCache);
+        var (sameScanResult, _) = secondMatcherSameScan.FindRom(new FileInfo(path));
+        Assert.Null(sameScanResult);
+
+        // A new scan cache must inspect the updated archive and match
+        var newScanCache = new MatcherCache();
+        var matcherNewScan = new Md5Matcher(gbSystem, gbDict, newScanCache);
+        var (newScanResult, _) = matcherNewScan.FindRom(new FileInfo(path));
+        Assert.Same(expectedGbRom, newScanResult);
+    }
+
+    [Fact]
+    public void MatcherFactory_PassesSharedMatcherCacheAcrossCreatedMatchers()
+    {
+        var path = WriteTempFile("factory_shared.bin", [10, 20, 30, 40]);
+        var updatedContent = new byte[] { 50, 60, 70, 80 };
+        var updatedHash = Convert.ToHexStringLower(MD5.HashData(updatedContent));
+
+        var (arcadiaSystem, arcadiaDict, _) = CreateSystemWithRom(GameSystemType.Arcadia2001, updatedHash);
+        var (channelFSystem, channelFDict, expectedChannelFRom) =
+            CreateSystemWithRom(GameSystemType.FairchildChannelF, updatedHash);
+
+        var factory = new MatcherFactory();
+        var settings = new RetroHunterSettings();
+        var sharedCache = new MatcherCache();
+
+        var firstMatcher = factory.CreateMatcher(arcadiaDict, arcadiaSystem, settings, sharedCache);
+        Assert.Null(firstMatcher.FindRom(new FileInfo(path)).Item1);
+        Assert.True(sharedCache.Md5Hashes.ContainsKey(path));
+
+        File.WriteAllBytes(path, updatedContent);
+
+        var secondMatcher = factory.CreateMatcher(channelFDict, channelFSystem, settings, sharedCache);
+        Assert.Null(secondMatcher.FindRom(new FileInfo(path)).Item1);
+
+        var freshMatcher = factory.CreateMatcher(channelFDict, channelFSystem, settings, new MatcherCache());
+        Assert.Same(expectedChannelFRom, freshMatcher.FindRom(new FileInfo(path)).Item1);
     }
 }

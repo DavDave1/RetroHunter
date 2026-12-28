@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -8,9 +7,9 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> romsDictionary)
+public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
 {
-    private readonly ConcurrentDictionary<string, string> _archivesInnerExtensionCache = new(StringComparer.Ordinal);
+    protected MatcherCache Cache { get; } = cache ?? new MatcherCache();
 
     private ZipArchive? _openArchive;
     private Stream? _openStream;
@@ -95,7 +94,7 @@ public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> rom
 
     private (OpenedFile?, string) OpenArchiveScoped(FileInfo file, bool matchExtension = false)
     {
-        if (matchExtension && _archivesInnerExtensionCache.TryGetValue(file.FullName, out var cachedExtension) &&
+        if (matchExtension && Cache.ArchiveInnerExtensions.TryGetValue(file.FullName, out var cachedExtension) &&
             !MatchesExtension(cachedExtension))
             return (null, "");
 
@@ -110,7 +109,7 @@ public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> rom
             }
 
             var extension = Path.GetExtension(firstEntry.FullName).ToLowerInvariant();
-            _archivesInnerExtensionCache[file.FullName] = extension;
+            Cache.ArchiveInnerExtensions[file.FullName] = extension;
 
             if (matchExtension && !MatchesExtension(extension))
             {
@@ -129,7 +128,7 @@ public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> rom
 
     private (Stream?, string) OpenArchive(FileInfo file, bool matchExtension = false)
     {
-        if (matchExtension && _archivesInnerExtensionCache.TryGetValue(file.FullName, out var cachedExtension) &&
+        if (matchExtension && Cache.ArchiveInnerExtensions.TryGetValue(file.FullName, out var cachedExtension) &&
             !MatchesExtension(cachedExtension))
             return (null, "");
 
@@ -144,7 +143,7 @@ public abstract class MatcherBase(GameSystem system, Dictionary<string, Rom> rom
             }
 
             var extension = Path.GetExtension(firstEntry.FullName).ToLowerInvariant();
-            _archivesInnerExtensionCache[file.FullName] = extension;
+            Cache.ArchiveInnerExtensions[file.FullName] = extension;
 
             if (matchExtension && !MatchesExtension(extension))
             {

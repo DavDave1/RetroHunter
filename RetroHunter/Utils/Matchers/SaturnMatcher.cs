@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -10,8 +10,11 @@ using static RetroHunter.Models.GameSystemData;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class SegaSaturnAndCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
-    : MatcherBase(system, romsDictionary)
+public class SegaSaturnAndCDMatcher(
+    GameSystem system,
+    Dictionary<string, Rom> romsDictionary,
+    MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
     private static readonly string SEGACD_IDENTIFIER = "SEGADISCSYSTEM";
     private static readonly string SATURN_IDENTIFIER = "SEGA SEGASATURN";

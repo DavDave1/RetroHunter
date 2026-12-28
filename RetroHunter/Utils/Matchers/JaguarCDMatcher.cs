@@ -8,8 +8,8 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class JaguarCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
-    : MatcherBase(system, romsDictionary)
+public class JaguarCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
     private static readonly string HEADER_ID = "ATARI APPROVED DATA HEADER ATRI ";
     private static readonly string HEADER_ID_BS = "TARA IPARPVODED TA AEHDAREA RT I";

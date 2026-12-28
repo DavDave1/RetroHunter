@@ -8,8 +8,8 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class DreamcastMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
-    : MatcherBase(system, romsDictionary)
+public class DreamcastMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
     private static readonly string DC_IDENTIFIER = "SEGA SEGAKATANA ";
 

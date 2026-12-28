@@ -4,8 +4,11 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public abstract class HeaderSkipBySizeMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
-    : Md5Matcher(system, romsDictionary)
+public abstract class HeaderSkipBySizeMatcher(
+    GameSystem system,
+    Dictionary<string, Rom> romsDictionary,
+    MatcherCache? cache = null)
+    : Md5Matcher(system, romsDictionary, cache)
 {
     public abstract int MultipleSize { get; }
 

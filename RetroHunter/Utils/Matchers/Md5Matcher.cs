@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -7,16 +6,14 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class Md5Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
+public class Md5Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
-    // filepath to md5 hash cache
-    private readonly ConcurrentDictionary<string, string> _hashesCache = new(StringComparer.Ordinal);
-
     protected virtual bool CacheHash { get; } = true;
 
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
-        var hash = _hashesCache.GetValueOrDefault(file.FullName);
+        var hash = CacheHash ? Cache.Md5Hashes.GetValueOrDefault(file.FullName) : null;
 
         if (string.IsNullOrEmpty(hash))
         {
@@ -30,7 +27,7 @@ public class Md5Matcher(GameSystem system, Dictionary<string, Rom> romsDictionar
 
         var rom = MatchRomByHash(hash);
 
-        if (rom == null && CacheHash) _hashesCache[file.FullName] = hash;
+        if (rom == null && CacheHash) Cache.Md5Hashes[file.FullName] = hash;
 
         return (rom, [file.FullName]);
     }

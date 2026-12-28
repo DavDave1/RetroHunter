@@ -8,8 +8,8 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class PcEngineCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
-    : MatcherBase(system, romsDictionary)
+public class PcEngineCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
     private static readonly string HEADER_ID = "PC Engine CD-ROM SYSTEM";
 

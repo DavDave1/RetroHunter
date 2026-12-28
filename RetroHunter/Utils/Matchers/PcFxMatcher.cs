@@ -8,8 +8,8 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class PcFxMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
-    : PcEngineCDMatcher(system, romsDictionary)
+public class PcFxMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : PcEngineCDMatcher(system, romsDictionary, cache)
 {
     private static readonly string HEADER_ID = "PC-FX:Hu_CD-ROM";
 
