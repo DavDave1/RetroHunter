@@ -1,5 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
+using System;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,7 +20,7 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
 
     [ObservableProperty] private string _currentSystem = string.Empty;
 
-    [ObservableProperty] private List<string> _exceptions = [];
+    [ObservableProperty] private ObservableCollection<string> _exceptions = [];
 
     [ObservableProperty] private int _systemProgress;
 
@@ -40,11 +40,21 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
 
     public void Report(RomSetGeneratorProgress value)
     {
-        CurrentSystem = value.currentSystem;
-        CurrentFile = value.currentFile;
-        SystemProgress = (int)value.systemProgress;
-        TotalProgress = (int)value.totalProgress;
-        Exceptions = value.exceptions;
+        var currentSystem = value.currentSystem;
+        var currentFile = value.currentFile;
+        var systemProgress = (int)value.systemProgress;
+        var totalProgress = (int)value.totalProgress;
+        var exceptionsSnapshot = value.exceptions.ToList();
+
+        TreeViewItemModel.RunOnUIThread(() =>
+        {
+            CurrentSystem = currentSystem;
+            CurrentFile = currentFile;
+            SystemProgress = systemProgress;
+            TotalProgress = totalProgress;
+            if (exceptionsSnapshot.Count != Exceptions.Count || !Exceptions.SequenceEqual(exceptionsSnapshot))
+                Exceptions = [.. exceptionsSnapshot];
+        });
     }
 
     [RelayCommand]

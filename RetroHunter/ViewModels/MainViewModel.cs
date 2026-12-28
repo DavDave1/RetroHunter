@@ -30,7 +30,7 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty] private bool _hasSelectedGame;
 
-    private CancellationTokenSource _loadingDetailsCancellation = new();
+    private CancellationTokenSource? _loadingDetailsCancellation;
 
     [ObservableProperty] private bool _progressIndeterminate;
 
@@ -48,7 +48,7 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private string _statusMessage = string.Empty;
 
     [ObservableProperty]
-    private Bitmap? _userIcon = ImageHelper.LoadFromResource(new Uri("avares://RetroHunter/Assets/question.png"));
+    private Bitmap? _userIcon = TreeViewItemModel.GetCachedResourceBitmap("avares://RetroHunter/Assets/question.png");
 
     [ObservableProperty] private RaUserProfile _userProfile = new();
 
@@ -392,7 +392,12 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
-    public async Task UpdateGameData(Game game, CancellationToken token)
+    public virtual async Task SaveChangesAsync()
+    {
+        await _dbContext.SaveChangesAsync();
+    }
+
+    public virtual async Task UpdateGameData(Game game, CancellationToken token)
     {
         await _raClient.UpdateGame(game, token);
     }
@@ -402,27 +407,62 @@ public partial class MainViewModel : ViewModelBase
         GamesList = value?.Games ?? [];
     }
 
-    partial void OnSelectedGameChanging(GameViewModel? value)
+    partial void OnSelectedGameChanged(GameViewModel? value)
     {
-        _loadingDetailsCancellation.Cancel();
-        _loadingDetailsCancellation = new CancellationTokenSource();
+        var previousCts = Interlocked.Exchange(ref _loadingDetailsCancellation, null);
+        previousCts?.Cancel();
 
         HasSelectedGame = value != null;
-        _ = Task.Run(LoadDetails);
+
+        if (value == null)
+        {
+            DetailGame = null;
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _loadingDetailsCancellation = cts;
+
+        _ = LoadDetailsAsync(value, cts);
     }
 
-    private async Task LoadDetails()
+    private async Task LoadDetailsAsync(GameViewModel selectedGame, CancellationTokenSource cts)
     {
-        if (SelectedGame != null)
+        var token = cts.Token;
+        try
         {
-            await UpdateGameData(SelectedGame.Game, _loadingDetailsCancellation.Token);
-            await SelectedGame.LoadDetails(_loadingDetailsCancellation.Token);
-            DetailGame = SelectedGame;
+            await Task.Run(async () =>
+            {
+                token.ThrowIfCancellationRequested();
+                await UpdateGameData(selectedGame.Game, token);
+                token.ThrowIfCancellationRequested();
+                await selectedGame.LoadDetails(token);
+            }, token);
+
+            if (!token.IsCancellationRequested)
+                await TreeViewItemModel.RunOnUIThreadAsync(() =>
+                {
+                    if (!token.IsCancellationRequested)
+                        DetailGame = selectedGame;
+                });
+        }
+        catch (OperationCanceledException)
+        {
+            // Selection changed while loading details; ignore.
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Failed to load details for {selectedGame.Game.Name}: {ex}");
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _loadingDetailsCancellation, null, cts);
+            cts.Dispose();
         }
     }
 }
 
-internal class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
+public class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
 {
     private readonly MainViewModel _vm;
     private int _count;
@@ -438,34 +478,42 @@ internal class ScopedTaskProgress : IDisposable, IProgress<CompressProgress>
 
     public void Dispose()
     {
-        _vm.StatusMessage = "";
-        _vm.ProgressValue = 0;
-        _vm.ProgressIndeterminate = false;
+        TreeViewItemModel.RunOnUIThread(() =>
+        {
+            _vm.StatusMessage = "";
+            _vm.ProgressValue = 0;
+            _vm.ProgressIndeterminate = false;
+        });
     }
 
     public void Report(CompressProgress value)
     {
         _progress = value.Percent;
-        _vm.ProgressValue = (int)_progress;
+        var progressValue = (int)_progress;
+        TreeViewItemModel.RunOnUIThread(() => _vm.ProgressValue = progressValue);
     }
 
     public void SetCount(int count)
     {
         _count = count;
-        _step = 100.0 / _count;
-        _vm.ProgressIndeterminate = count <= 0;
-        _vm.ProgressValue = 0;
+        _step = count > 0 ? 100.0 / count : 0;
         _progress = 0;
+        TreeViewItemModel.RunOnUIThread(() =>
+        {
+            _vm.ProgressIndeterminate = count <= 0;
+            _vm.ProgressValue = 0;
+        });
     }
 
     public void Step()
     {
         _progress += _step;
-        _vm.ProgressValue = (int)_progress;
+        var progressValue = (int)_progress;
+        TreeViewItemModel.RunOnUIThread(() => _vm.ProgressValue = progressValue);
     }
 
     public void SetMessage(string message)
     {
-        _vm.StatusMessage = message;
+        TreeViewItemModel.RunOnUIThread(() => _vm.StatusMessage = message);
     }
 }

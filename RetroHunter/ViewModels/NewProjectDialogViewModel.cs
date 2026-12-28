@@ -38,7 +38,7 @@ public partial class NewProjectDialogViewModel(ISettingsManager settingsManager)
 
         if (dbFile != null)
         {
-            await UpdateLatestProjectPath(dbFile.Path.AbsolutePath);
+            await UpdateLatestProjectPath(dbFile.Path.LocalPath);
             App.CurrentWindow().Close();
         }
     }
@@ -57,7 +57,7 @@ public partial class NewProjectDialogViewModel(ISettingsManager settingsManager)
         if (result != null)
         {
             NewProject = true;
-            await UpdateLatestProjectPath(result.Path.AbsolutePath);
+            await UpdateLatestProjectPath(result.Path.LocalPath);
             App.CurrentWindow().Close();
         }
     }
