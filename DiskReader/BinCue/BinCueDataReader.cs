@@ -5,19 +5,28 @@ namespace DiskReader.BinCue;
 internal sealed class BinCueDataReader : IDiscReader
 {
     private readonly Cue _cue;
-    private readonly List<FileStream> _streams = [];
+    private readonly List<Stream> _streams = [];
     private readonly List<TrackEntry> _entries = [];
     private readonly List<DiscTrack> _tracks = [];
     private bool _disposed;
 
     public BinCueDataReader(string filePath, DiscReadMode readMode)
+        : this(new Cue(filePath, readMode), readMode, File.OpenRead)
     {
-        _cue = new Cue(filePath, readMode);
+    }
+
+    internal BinCueDataReader(Cue cue, DiscReadMode readMode, Func<string, Stream> openTrackStream)
+    {
+        ArgumentNullException.ThrowIfNull(cue);
+        ArgumentNullException.ThrowIfNull(openTrackStream);
+
+        _cue = cue;
 
         try
         {
-            var cueDirectory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? string.Empty;
-            var openHandles = new Dictionary<string, SafeFileHandle>(StringComparer.Ordinal);
+            var cueFilePath = _cue.GetAllFiles()[0];
+            var cueDirectory = Path.GetDirectoryName(cueFilePath) ?? string.Empty;
+            var openSources = new Dictionary<string, StreamSource>(StringComparer.Ordinal);
 
             foreach (var cueTrack in _cue.Tracks)
             {
@@ -25,21 +34,23 @@ internal sealed class BinCueDataReader : IDiscReader
                     continue;
 
                 var fullPath = Path.Combine(cueDirectory, cueTrack.FilePath);
-                if (!openHandles.TryGetValue(fullPath, out var handle))
+                if (!openSources.TryGetValue(fullPath, out var source))
                 {
-                    var stream = File.OpenRead(fullPath);
+                    var stream = openTrackStream(fullPath);
                     _streams.Add(stream);
-                    handle = stream.SafeFileHandle;
-                    openHandles[fullPath] = handle;
+                    source = stream is FileStream fileStream
+                        ? new StreamSource(fileStream.SafeFileHandle, Stream: null, SyncRoot: null)
+                        : new StreamSource(FileHandle: null, stream, new Lock());
+                    openSources[fullPath] = source;
                 }
 
                 var discTrack = cueTrack.ToDiscTrack(cueTrack.FileSectorOffset);
-                _entries.Add(new TrackEntry(discTrack, cueTrack, handle));
+                _entries.Add(new TrackEntry(discTrack, cueTrack, source));
                 _tracks.Add(discTrack);
             }
 
             if (_entries.Count == 0)
-                throw new UnsupportedFormatException($"{filePath} is not a valid cue file");
+                throw new UnsupportedFormatException($"{cueFilePath} is not a valid cue file");
         }
         catch
         {
@@ -73,7 +84,7 @@ internal sealed class BinCueDataReader : IDiscReader
         if (fileOffset < 0 || track.ByteLength - fileOffset < buffer.Length)
             return false;
 
-        return ReadExactAt(entry.FileHandle, fileOffset, buffer);
+        return ReadExactAt(entry.Source, fileOffset, buffer);
     }
 
     public bool ReadData(int trackIndex, uint relativeLba, Span<byte> buffer)
@@ -97,7 +108,7 @@ internal sealed class BinCueDataReader : IDiscReader
             if (contiguousOffset < 0 || track.ByteLength - contiguousOffset < buffer.Length)
                 return false;
 
-            return ReadExactAt(entry.FileHandle, contiguousOffset, buffer);
+            return ReadExactAt(entry.Source, contiguousOffset, buffer);
         }
 
         var written = 0;
@@ -111,7 +122,7 @@ internal sealed class BinCueDataReader : IDiscReader
             if (fileOffset < 0 || track.ByteLength - fileOffset < toRead)
                 return false;
 
-            if (!ReadExactAt(entry.FileHandle, fileOffset, buffer.Slice(written, toRead)))
+            if (!ReadExactAt(entry.Source, fileOffset, buffer.Slice(written, toRead)))
                 return false;
 
             written += toRead;
@@ -138,20 +149,45 @@ internal sealed class BinCueDataReader : IDiscReader
         _streams.Clear();
     }
 
-    private static bool ReadExactAt(SafeFileHandle handle, long fileOffset, Span<byte> destination)
+    private static bool ReadExactAt(StreamSource source, long fileOffset, Span<byte> destination)
     {
-        var totalRead = 0;
-        while (totalRead < destination.Length)
+        if (source.FileHandle != null)
         {
-            var read = RandomAccess.Read(handle, destination[totalRead..], fileOffset + totalRead);
-            if (read == 0)
-                return false;
+            var totalRead = 0;
+            while (totalRead < destination.Length)
+            {
+                var read = RandomAccess.Read(source.FileHandle, destination[totalRead..], fileOffset + totalRead);
+                if (read == 0)
+                    return false;
 
-            totalRead += read;
+                totalRead += read;
+            }
+
+            return true;
         }
 
-        return true;
+        lock (source.SyncRoot!)
+        {
+            var stream = source.Stream!;
+            if (fileOffset < 0 || stream.Length - fileOffset < destination.Length)
+                return false;
+
+            stream.Seek(fileOffset, SeekOrigin.Begin);
+            var totalRead = 0;
+            while (totalRead < destination.Length)
+            {
+                var read = stream.Read(destination[totalRead..]);
+                if (read == 0)
+                    return false;
+
+                totalRead += read;
+            }
+
+            return true;
+        }
     }
 
-    private readonly record struct TrackEntry(DiscTrack DiscTrack, Track CueTrack, SafeFileHandle FileHandle);
+    private readonly record struct StreamSource(SafeFileHandle? FileHandle, Stream? Stream, Lock? SyncRoot);
+
+    private readonly record struct TrackEntry(DiscTrack DiscTrack, Track CueTrack, StreamSource Source);
 }

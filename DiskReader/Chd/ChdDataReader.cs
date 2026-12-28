@@ -12,30 +12,40 @@ public class ChdDataReader : IDiscReader
     private readonly DiscReadMode _readMode;
     private readonly uint _sectorsPerHunk;
     private readonly List<DiscTrack> _tracks = [];
-    private readonly SafeChdHandle? _chd;
+    private readonly IChdHandle? _chd;
+    private readonly IChdLibrary? _chdLibrary;
     private readonly Func<uint, byte[], bool> _readHunk;
 
     private int _currentHunk = -1;
     private bool _disposed;
 
     public ChdDataReader(string filePath, DiscReadMode readMode)
+        : this(filePath, readMode, NativeChdLibrary.Instance)
     {
+    }
+
+    internal ChdDataReader(string filePath, DiscReadMode readMode, IChdLibrary chdLibrary)
+    {
+        ArgumentNullException.ThrowIfNull(chdLibrary);
+
         _chdFileName = filePath;
         _readMode = readMode;
+        _chdLibrary = chdLibrary;
 
-        var result = LibChdAccess.Open(filePath, ChdConstants.CHD_OPEN_READ, IntPtr.Zero, out _chd);
+        var result = chdLibrary.Open(filePath, out _chd);
 
-        if (result != 0 || _chd.IsInvalid)
+        if (result != 0 || _chd == null)
         {
-            _chd.Dispose();
+            _chd?.Dispose();
             throw new DiskReaderException($"CHD reader failed to open '{filePath}' with error {result}.");
         }
 
-        _readHunk = (hunkIndex, buffer) => LibChdAccess.ReadHunk(_chd, hunkIndex, buffer) == 0;
+        _readHunk = (hunkIndex, buffer) => chdLibrary.ReadHunk(_chd, hunkIndex, buffer);
 
         try
         {
-            _hunkSize = LibChdAccess.GetHunkSize(_chd);
+            var header = chdLibrary.GetHeader(_chd);
+            _hunkSize = header.hunkbytes;
             _sectorsPerHunk = _hunkSize / ChdConstants.CHD_CD_SECTOR_DATA_SIZE;
             _hunkBuffer = new byte[_hunkSize];
 
@@ -169,13 +179,13 @@ public class ChdDataReader : IDiscReader
 
     private void ParseTrackList()
     {
-        if (_chd == null) return;
+        if (_chd == null || _chdLibrary == null) return;
 
         uint trackIndex = 0;
         uint nextStartLba = 0;
         while (true)
         {
-            var track = LibChdAccess.GetMetadata(_chd, trackIndex, nextStartLba);
+            var track = ProbeTrack(_chdLibrary, _chd, trackIndex, nextStartLba);
             if (track == null) break;
 
             nextStartLba += track.FrameCount;
@@ -185,5 +195,23 @@ public class ChdDataReader : IDiscReader
 
             trackIndex++;
         }
+    }
+
+    private static DiscTrack? ProbeTrack(IChdLibrary chdLibrary, IChdHandle handle, uint trackIndex, uint startLba)
+    {
+        if (chdLibrary.TryGetMetadata(handle, ChdConstants.CDROM_TRACK_METADATA2_TAG, trackIndex, out var metadata) ||
+            chdLibrary.TryGetMetadata(handle, ChdConstants.CDROM_TRACK_METADATA_TAG, trackIndex, out metadata) ||
+            chdLibrary.TryGetMetadata(handle, ChdConstants.GDROM_TRACK_METADATA_TAG, trackIndex, out metadata))
+        {
+            return ChdMetadataParser.ParseTrackMetadata(metadata, startLba);
+        }
+
+        if (chdLibrary.TryGetMetadata(handle, ChdConstants.DVD_METADATA_TAG, trackIndex, out _))
+        {
+            var header = chdLibrary.GetHeader(handle);
+            return ChdMetadataParser.CreateDvdTrack(header.hunkbytes, header.totalhunks);
+        }
+
+        return null;
     }
 }

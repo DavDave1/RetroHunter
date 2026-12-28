@@ -11,6 +11,12 @@ public class DiskImage : IDisposable
         TreatAudioTracksAsData
     }
 
+    private static readonly Func<IDiscReader, IFileSystem?>[] DefaultFileSystemProbers =
+    [
+        RawIsoFileSystemProvider.TryCreate,
+        OperaFileSystemProvider.TryCreate
+    ];
+
     private readonly IDiscReader _reader;
     private readonly IFileSystem? _fileSystem;
     private bool _disposed;
@@ -32,7 +38,7 @@ public class DiskImage : IDisposable
         _reader = readerFactory.Create(filePath, readMode);
         try
         {
-            _fileSystem = ProbeFileSystem(_reader);
+            _fileSystem = ProbeFileSystem(_reader, DefaultFileSystemProbers);
         }
         catch
         {
@@ -42,13 +48,19 @@ public class DiskImage : IDisposable
     }
 
     public DiskImage(IDiscReader reader)
+        : this(reader, DefaultFileSystemProbers)
+    {
+    }
+
+    public DiskImage(IDiscReader reader, IEnumerable<Func<IDiscReader, IFileSystem?>> fileSystemProbers)
     {
         ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(fileSystemProbers);
 
         _reader = reader;
         try
         {
-            _fileSystem = ProbeFileSystem(_reader);
+            _fileSystem = ProbeFileSystem(_reader, fileSystemProbers);
         }
         catch
         {
@@ -64,7 +76,15 @@ public class DiskImage : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        _reader.Dispose();
+        try
+        {
+            (_fileSystem as IDisposable)?.Dispose();
+        }
+        finally
+        {
+            _reader.Dispose();
+        }
+
         GC.SuppressFinalize(this);
     }
 
@@ -133,10 +153,20 @@ public class DiskImage : IDisposable
         return false;
     }
 
-    private static IFileSystem? ProbeFileSystem(IDiscReader reader)
+    private static IFileSystem? ProbeFileSystem(
+        IDiscReader reader,
+        IEnumerable<Func<IDiscReader, IFileSystem?>> fileSystemProbers)
     {
-        return (IFileSystem?)RawIsoFileSystemProvider.TryCreate(reader)
-               ?? OperaFileSystemProvider.TryCreate(reader);
+        foreach (var prober in fileSystemProbers)
+        {
+            ArgumentNullException.ThrowIfNull(prober);
+
+            var fileSystem = prober(reader);
+            if (fileSystem != null)
+                return fileSystem;
+        }
+
+        return null;
     }
 
     private static DiscReadMode ToDiscReadMode(ReadMode readMode)
