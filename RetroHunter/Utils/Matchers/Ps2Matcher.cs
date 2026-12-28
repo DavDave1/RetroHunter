@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,10 +9,9 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class Ps2Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
+public class Ps2Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
-    protected static readonly MD5 _hasher = MD5.Create();
-
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
         if (!MatchesExtension(file)) return (null, [file.FullName]);
@@ -39,11 +38,11 @@ public class Ps2Matcher(GameSystem system, Dictionary<string, Rom> romsDictionar
 
         var exeNameToHash = Encoding.ASCII.GetBytes(exeFileName);
 
-        _hasher.Initialize();
-        _hasher.TransformBlock(exeNameToHash, 0, exeNameToHash.Length, null, 0);
-        _hasher.TransformFinalBlock(exeFileData, 0, exeFileData.Length);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        hasher.AppendData(exeNameToHash);
+        hasher.AppendData(exeFileData);
 
-        var rom = MatchRomByHash(Convert.ToHexStringLower(_hasher.Hash!));
+        var rom = MatchRomByHash(Convert.ToHexStringLower(hasher.GetHashAndReset()));
 
         return (rom, cdImage.GetAllTrackFiles());
     }

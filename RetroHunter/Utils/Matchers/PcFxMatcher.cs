@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -8,8 +8,8 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class PcFxMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
-    : PcEngineCDMatcher(system, romsDictionary)
+public class PcFxMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : PcEngineCDMatcher(system, romsDictionary, cache)
 {
     private static readonly string HEADER_ID = "PC-FX:Hu_CD-ROM";
 
@@ -25,8 +25,6 @@ public class PcFxMatcher(GameSystem system, Dictionary<string, Rom> romsDictiona
         var headerFound = false;
         while (cdImage.ReadDataRaw(header, 0, trackIdx))
         {
-            cdImage.ReadDataRaw(header, 0, 0);
-
             var headerId = Encoding.ASCII.GetString(header[..HEADER_ID.Length]);
 
             if (headerId == HEADER_ID)
@@ -50,7 +48,7 @@ public class PcFxMatcher(GameSystem system, Dictionary<string, Rom> romsDictiona
 
         var bootCodeData = new byte[bootCodeLength * 2048];
 
-        var readOk = cdImage.ReadDataRaw(bootCodeData, bootCodeSector, 0);
+        var readOk = cdImage.ReadDataRaw(bootCodeData, bootCodeSector, trackIdx);
 
         if (!readOk) return (null, [file.FullName]);
 

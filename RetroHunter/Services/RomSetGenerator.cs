@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using RetroHunter.Models;
 using RetroHunter.Persistence;
 using RetroHunter.Utils;
+using RetroHunter.Utils.Matchers;
 using RomPatcher;
 
 namespace RetroHunter.Services;
@@ -175,11 +176,12 @@ public class RomSetGenerator(DbContext context, MatcherFactory matcherFactory, I
         var inFiles = inDirInfo.GetAllFilesRecursive().ToHashSet();
 
         var addedRoms = 0;
+        var matcherCache = new MatcherCache();
         foreach (var system in systemsToProcess)
         {
             var gameSystemDir = system.GetDirName(dirStyle);
 
-            var matcher = matcherFactory.CreateMatcher(romsDict, system, settingsManager.Settings);
+            var matcher = matcherFactory.CreateMatcher(romsDict, system, settingsManager.Settings, matcherCache);
 
             HashSet<string> movedFiles = [];
 

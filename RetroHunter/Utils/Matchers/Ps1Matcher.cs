@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,10 +9,9 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class Ps1Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary) : MatcherBase(system, romsDictionary)
+public class Ps1Matcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
-    protected static readonly MD5 _hasher = MD5.Create();
-
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
         if (!MatchesExtension(file)) return (null, [file.FullName]);
@@ -46,11 +45,11 @@ public class Ps1Matcher(GameSystem system, Dictionary<string, Rom> romsDictionar
         // https://github.com/stenzek/duckstation/blob/master/src/core/achievements.cpp#L315
         var exeDataSizeToHash = Math.Min(header.FileSize + 2048, exeFileData.Length);
 
-        _hasher.Initialize();
-        _hasher.TransformBlock(exeNameToHash, 0, exeNameToHash.Length, null, 0);
-        _hasher.TransformFinalBlock(exeFileData, 0, exeDataSizeToHash);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        hasher.AppendData(exeNameToHash);
+        hasher.AppendData(exeFileData.AsSpan(0, exeDataSizeToHash));
 
-        var rom = MatchRomByHash(Convert.ToHexStringLower(_hasher.Hash!));
+        var rom = MatchRomByHash(Convert.ToHexStringLower(hasher.GetHashAndReset()));
 
         return (rom, cdImage.GetAllTrackFiles());
     }

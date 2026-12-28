@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -8,8 +8,8 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Utils.Matchers;
 
-public class JaguarCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary)
-    : MatcherBase(system, romsDictionary)
+public class JaguarCDMatcher(GameSystem system, Dictionary<string, Rom> romsDictionary, MatcherCache? cache = null)
+    : MatcherBase(system, romsDictionary, cache)
 {
     private static readonly string HEADER_ID = "ATARI APPROVED DATA HEADER ATRI ";
     private static readonly string HEADER_ID_BS = "TARA IPARPVODED TA AEHDAREA RT I";
@@ -21,24 +21,32 @@ public class JaguarCDMatcher(GameSystem system, Dictionary<string, Rom> romsDict
         using var cdImage = new DiskImage(file.FullName, DiskImage.ReadMode.TreatAudioTracksAsData);
 
         var buffer = new byte[2352];
-        cdImage.ReadDataRaw(buffer, 0, 0, 2);
+        if (!cdImage.ReadDataRaw(buffer, 0, 0, 2)) return (null, [file.FullName]);
 
         // Search header start by matching header id
         var headerIDStart = 64;
         var byteswapped = false;
+        var headerFound = false;
 
         for (; headerIDStart < buffer.Length - HEADER_ID.Length - 12; headerIDStart++)
         {
             var headerId = Encoding.ASCII.GetString(buffer, headerIDStart, HEADER_ID.Length);
 
-            if (headerId == HEADER_ID) break;
+            if (headerId == HEADER_ID)
+            {
+                headerFound = true;
+                break;
+            }
 
             if (headerId == HEADER_ID_BS)
             {
                 byteswapped = true;
+                headerFound = true;
                 break;
             }
         }
+
+        if (!headerFound) return (null, [file.FullName]);
 
         // Boot code size is 4 bytes after header id
         var bootCodeSizeStart = headerIDStart + HEADER_ID.Length + 4;
@@ -46,20 +54,21 @@ public class JaguarCDMatcher(GameSystem system, Dictionary<string, Rom> romsDict
 
         // Boot code starts after boot code size, hash final part of sector 0 buffer
         var bootCodeStart = bootCodeSizeStart + 4;
+        var remainingInFirstSector = (uint)(buffer.Length - bootCodeStart);
 
         if (byteswapped) ByteSwapBuffer(buffer);
 
-        var hasher = MD5.Create();
-        hasher.Initialize();
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
 
-        hasher.TransformBlock(buffer, bootCodeStart, buffer.Length - bootCodeStart, null, 0);
+        var firstChunkSize = (int)Math.Min(bootCodeSize, remainingInFirstSector);
+        hasher.AppendData(buffer.AsSpan(bootCodeStart, firstChunkSize));
 
         // And continue reading boot code from next sectors
-        var sizeToRead = bootCodeSize - (uint)(buffer.Length - bootCodeStart);
+        var sizeToRead = bootCodeSize > remainingInFirstSector ? bootCodeSize - remainingInFirstSector : 0;
         uint sector = 1;
         while (sizeToRead > 0)
         {
-            var readSize = Math.Min(2352, sizeToRead);
+            var readSize = Math.Min((uint)buffer.Length, sizeToRead);
 
             var readOk = cdImage.ReadDataRaw(buffer, sector, 0, 2);
 
@@ -67,17 +76,12 @@ public class JaguarCDMatcher(GameSystem system, Dictionary<string, Rom> romsDict
 
             if (byteswapped) ByteSwapBuffer(buffer);
 
+            hasher.AppendData(buffer.AsSpan(0, (int)readSize));
             sizeToRead -= readSize;
-
-            if (sizeToRead == 0)
-                hasher.TransformFinalBlock(buffer, 0, (int)readSize);
-            else
-                hasher.TransformBlock(buffer, 0, (int)readSize, null, 0);
-
             sector++;
         }
 
-        var hash = Convert.ToHexStringLower(hasher.Hash!);
+        var hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
 
         var rom = MatchRomByHash(hash);
 
