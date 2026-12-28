@@ -1,6 +1,6 @@
-﻿namespace DiskReader;
+namespace DiskReader;
 
-public interface IDiskDatakReader : IDisposable
+public interface IDiscReader : IDisposable
 {
     bool Seek(uint lba);
 

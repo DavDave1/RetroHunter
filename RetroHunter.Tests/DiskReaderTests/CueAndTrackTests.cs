@@ -104,7 +104,7 @@ public class CueAndTrackTests : IDisposable
 
         var cuePath = WriteCueFile("whitespace.cue", cueContent);
 
-        var cue = new Cue(cuePath, DiskImage.ReadMode.TreatAudioTracksAsData);
+        var cue = new Cue(cuePath, DiscReadMode.TreatAudioTracksAsData);
 
         Assert.Equal(2, cue.Tracks.Count);
 
@@ -153,7 +153,7 @@ public class CueAndTrackTests : IDisposable
             """;
 
         var cuePath = WriteCueFile("multisession.cue", cueContent);
-        var cue = new Cue(cuePath, DiskImage.ReadMode.SkipAudioTracks);
+        var cue = new Cue(cuePath, DiscReadMode.SkipAudioTracks);
 
         Assert.Equal(3, cue.Tracks.Count);
         Assert.Equal(1u, cue.Tracks[0].SessionNr);
@@ -194,6 +194,6 @@ public class CueAndTrackTests : IDisposable
     {
         var cuePath = WriteCueFile("invalid.cue", cueContent);
 
-        Assert.Throws<DiskReaderException>(() => new Cue(cuePath, DiskImage.ReadMode.TreatAudioTracksAsData));
+        Assert.Throws<DiskReaderException>(() => new Cue(cuePath, DiscReadMode.TreatAudioTracksAsData));
     }
 }

@@ -100,7 +100,7 @@ internal static partial class LibChdAccess
             "MODE2_FORM2" => ETrackType.Mode2Form2,
             "MODE2_FORM_MIX" => ETrackType.Mode2FormMix,
             "AUDIO" => ETrackType.Audio,
-            _ => throw new Exception($"Unknown track type {type}")
+            _ => throw new UnsupportedFormatException($"Unknown track type '{type}'.")
         };
     }
 

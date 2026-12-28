@@ -79,7 +79,7 @@ public class ChdDataReaderTests
 
         using var reader = new ChdDataReader(
             "test.chd",
-            DiskImage.ReadMode.SkipAudioTracks,
+            DiscReadMode.SkipAudioTracks,
             sectorsPerHunk * ChdSectorSize,
             tracks,
             CreateHunkReader(hunks));
@@ -107,7 +107,7 @@ public class ChdDataReaderTests
 
         using var reader = new ChdDataReader(
             "test.chd",
-            DiskImage.ReadMode.SkipAudioTracks,
+            DiscReadMode.SkipAudioTracks,
             sectorsPerHunk * ChdSectorSize,
             tracks,
             CreateHunkReader(hunks));
@@ -140,7 +140,7 @@ public class ChdDataReaderTests
 
         using var reader = new ChdDataReader(
             "test.chd",
-            DiskImage.ReadMode.SkipAudioTracks,
+            DiscReadMode.SkipAudioTracks,
             sectorsPerHunk * ChdSectorSize,
             tracks,
             CreateHunkReader(hunks, requestedHunks));
@@ -179,7 +179,7 @@ public class ChdDataReaderTests
 
         using var reader = new ChdDataReader(
             "test.chd",
-            DiskImage.ReadMode.SkipAudioTracks,
+            DiscReadMode.SkipAudioTracks,
             sectorsPerHunk * ChdSectorSize,
             tracks,
             CreateHunkReader(hunks));
@@ -206,7 +206,7 @@ public class ChdDataReaderTests
 
         using var reader = new ChdDataReader(
             "test.chd",
-            DiskImage.ReadMode.TreatAudioTracksAsData,
+            DiscReadMode.TreatAudioTracksAsData,
             sectorsPerHunk * ChdSectorSize,
             tracks,
             CreateHunkReader(hunks));
@@ -228,7 +228,7 @@ public class ChdDataReaderTests
     {
         using var reader = new ChdDataReader(
             "empty.chd",
-            DiskImage.ReadMode.SkipAudioTracks,
+            DiscReadMode.SkipAudioTracks,
             ChdSectorSize,
             [],
             (_, _) => true);
@@ -249,7 +249,7 @@ public class ChdDataReaderTests
 
         using var reader = new ChdDataReader(
             "test.chd",
-            DiskImage.ReadMode.SkipAudioTracks,
+            DiscReadMode.SkipAudioTracks,
             ChdSectorSize,
             tracks,
             (_, _) => true);
@@ -277,7 +277,7 @@ public class ChdDataReaderTests
 
         using var reader = new ChdDataReader(
             "test.chd",
-            DiskImage.ReadMode.SkipAudioTracks,
+            DiscReadMode.SkipAudioTracks,
             sectorsPerHunk * ChdSectorSize,
             tracks,
             CreateHunkReader(hunks));
@@ -313,7 +313,7 @@ public class ChdDataReaderTests
 
         using var reader = new ChdDataReader(
             "test.chd",
-            DiskImage.ReadMode.TreatAudioTracksAsData,
+            DiscReadMode.TreatAudioTracksAsData,
             sectorsPerHunk * ChdSectorSize,
             tracks,
             CreateHunkReader(hunks));

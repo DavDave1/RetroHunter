@@ -13,11 +13,11 @@ public class Cue
     };
 
     private readonly FileInfo _cueFile;
-    private readonly DiskImage.ReadMode _readMode;
+    private readonly DiscReadMode _readMode;
 
     private int _trackIndex;
 
-    public Cue(string filePath, DiskImage.ReadMode readMode)
+    public Cue(string filePath, DiscReadMode readMode)
     {
         _cueFile = new FileInfo(filePath);
         _readMode = readMode;
@@ -150,7 +150,7 @@ public class Cue
     public bool SelectFirstTrack(uint session)
     {
         _trackIndex = Tracks
-            .FindIndex(t => t.SessionNr == session && (_readMode == DiskImage.ReadMode.TreatAudioTracksAsData ||
+            .FindIndex(t => t.SessionNr == session && (_readMode == DiscReadMode.TreatAudioTracksAsData ||
                                                        t.TrackType != Track.ETrackType.Audio));
 
         return _trackIndex >= 0;
@@ -163,7 +163,7 @@ public class Cue
         while (_trackIndex < Tracks.Count)
         {
             if (Tracks[_trackIndex].SessionNr == session &&
-                (_readMode == DiskImage.ReadMode.TreatAudioTracksAsData ||
+                (_readMode == DiscReadMode.TreatAudioTracksAsData ||
                  Tracks[_trackIndex].TrackType != Track.ETrackType.Audio))
                 break;
 

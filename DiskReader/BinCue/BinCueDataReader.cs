@@ -1,22 +1,33 @@
-﻿using DiskReader.BinCue;
+using DiskReader.BinCue;
 
 namespace DiskReader;
 
-internal class BinCueDataReader : IDiskDatakReader, IDisposable
+internal class BinCueDataReader : IDiscReader
 {
     private readonly Cue _cue;
     private uint _currentLba;
 
-    private long _currentPosition;
+    private long _currentPosition = -1;
     private uint _positionInSector;
 
     private Stream? _track;
+    private bool _disposed;
 
-    public BinCueDataReader(string filePath, DiskImage.ReadMode readMode)
+    public BinCueDataReader(string filePath, DiscReadMode readMode)
     {
         _cue = new Cue(filePath, readMode);
 
-        if (!OpenFirstTrack()) throw new UnsupportedFormatException($"{filePath} is not a valid cue file");
+        try
+        {
+            if (!OpenFirstTrack())
+                throw new UnsupportedFormatException($"{filePath} is not a valid cue file");
+        }
+        catch
+        {
+            _track?.Dispose();
+            _track = null;
+            throw;
+        }
     }
 
     public List<string> GetAllTrackFiles()
@@ -26,14 +37,14 @@ internal class BinCueDataReader : IDiskDatakReader, IDisposable
 
     public bool Seek(uint lba)
     {
-        if (_track == null) return false;
+        if (_disposed || _track == null) return false;
 
-
-        var lbaInTrack = lba + _cue.CurrentTrack().PregapSectors - _cue.CurrentTrack().FileSectorOffset;
+        var lbaInTrack = (long)lba + _cue.CurrentTrack().PregapSectors - _cue.CurrentTrack().FileSectorOffset;
+        if (lbaInTrack < 0) return false;
 
         var position = lbaInTrack * _cue.CurrentTrack().SectorSize + _cue.CurrentTrack().SectorHeaderSize;
 
-        if (_currentPosition == position) return true;
+        if (_currentPosition == position && _positionInSector == 0) return true;
 
         if (position >= _cue.CurrentTrack().TrackSize) return OpenNextTrack() && Seek(lba);
 
@@ -47,12 +58,14 @@ internal class BinCueDataReader : IDiskDatakReader, IDisposable
 
     public bool SeekRelative(uint lba)
     {
+        if (_disposed || _track == null) return false;
+
         return Seek(lba + _cue.CurrentTrack().FileSectorOffset);
     }
 
     public bool Read(byte[] buffer)
     {
-        if (_track == null) return false;
+        if (_disposed || _track == null) return false;
 
         var readLen = 0;
         var nextLba = _currentLba;
@@ -60,6 +73,8 @@ internal class BinCueDataReader : IDiskDatakReader, IDisposable
         {
             var sizeToRead = (int)Math.Min(_cue.CurrentTrack().SectorRawSize - _positionInSector,
                 buffer.Length - readLen);
+
+            if (_track.Length - _track.Position < sizeToRead) return false;
 
             _track.ReadExactly(buffer, readLen, sizeToRead);
             readLen += sizeToRead;
@@ -80,23 +95,30 @@ internal class BinCueDataReader : IDiskDatakReader, IDisposable
 
     public bool OpenFirstTrack(uint session = 1)
     {
-        return _cue.SelectFirstTrack(session) && OpenTrack();
+        return !_disposed && _cue.SelectFirstTrack(session) && OpenTrack();
     }
 
     public bool OpenNextTrack(uint session = 1)
     {
-        return _cue.SelectNextTrack(session) && OpenTrack();
+        return !_disposed && _cue.SelectNextTrack(session) && OpenTrack();
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+
         _track?.Dispose();
+        _track = null;
+        GC.SuppressFinalize(this);
     }
 
     private bool OpenTrack()
     {
         _track?.Dispose();
         _track = _cue.OpenTrack();
+        _currentPosition = -1;
+        _positionInSector = 0;
         return SeekRelative(0);
     }
 }

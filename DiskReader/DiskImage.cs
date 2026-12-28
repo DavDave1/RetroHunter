@@ -11,71 +11,128 @@ public class DiskImage : IDisposable
         TreatAudioTracksAsData
     }
 
-    private readonly IFileSystemProvider _fsProvider;
+    private readonly IDiscReader _reader;
+    private readonly IFileSystem? _fileSystem;
+    private bool _disposed;
 
     public DiskImage(string filePath, ReadMode readMode = ReadMode.SkipAudioTracks)
+        : this(filePath, ToDiscReadMode(readMode), DiscReaderFactory.Default)
     {
-        if (string.Equals(Path.GetExtension(filePath), ".iso", StringComparison.OrdinalIgnoreCase))
-        {
-            _fsProvider = new IsoImageFileSystemProvider(filePath);
-        }
-        else
-        {
-            var fsProvider = (CreateProvider(filePath, readMode, ProviderType.RawIso) ?? CreateProvider(filePath, readMode, ProviderType.Opera)) ??
-                             CreateProvider(filePath, readMode, ProviderType.Raw);
+    }
 
-            _fsProvider = fsProvider ?? throw new UnsupportedFormatException($"Unknown filesystem for {filePath}");
+    public DiskImage(string filePath, DiscReadMode readMode)
+        : this(filePath, readMode, DiscReaderFactory.Default)
+    {
+    }
+
+    public DiskImage(string filePath, DiscReadMode readMode, IDiscReaderFactory readerFactory)
+    {
+        ArgumentNullException.ThrowIfNull(readerFactory);
+
+        _reader = readerFactory.Create(filePath, readMode);
+        try
+        {
+            _fileSystem = ProbeFileSystem(_reader);
+        }
+        catch
+        {
+            _reader.Dispose();
+            throw;
         }
     }
 
+    public DiskImage(IDiscReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+
+        _reader = reader;
+        try
+        {
+            _fileSystem = ProbeFileSystem(_reader);
+        }
+        catch
+        {
+            _reader.Dispose();
+            throw;
+        }
+    }
+
+    public bool HasFileSystem => _fileSystem != null;
+
     public void Dispose()
     {
-        _fsProvider.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+
+        _reader.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     public List<string> GetAllTrackFiles()
     {
-        return _fsProvider.GetAllTrackFiles();
+        return _reader.GetAllTrackFiles();
+    }
+
+    public bool TryReadFile(string filename, out byte[]? data)
+    {
+        if (_fileSystem == null)
+        {
+            data = null;
+            return false;
+        }
+
+        data = _fileSystem.ReadFile(filename);
+        return data != null;
     }
 
     public byte[]? ReadFile(string filename)
     {
-        return _fsProvider.ReadFile(filename);
+        return TryReadFile(filename, out var data) ? data : null;
     }
 
     public byte[] GetVolumeHeader()
     {
-        return _fsProvider.GetVolumeHeader();
+        if (_fileSystem != null)
+            return _fileSystem.GetVolumeHeader();
+
+        _reader.OpenFirstTrack();
+        _reader.SeekRelative(0);
+
+        var volHeader = new byte[2048];
+        _reader.Read(volHeader);
+        return volHeader;
     }
 
     public bool ReadDataRaw(byte[] buffer, uint sector, uint track, uint session = 1)
     {
-        return _fsProvider.ReadDataRaw(buffer, sector, track, session);
-    }
+        if (!_reader.OpenFirstTrack(session))
+            return false;
 
-    private static IFileSystemProvider? CreateProvider(string filePath, ReadMode mode, ProviderType type)
-    {
-        try
+        uint currTrack = 0;
+        while (currTrack < track)
         {
-            return type switch
-            {
-                ProviderType.RawIso => new RawIsoFileSystemProvider(filePath, mode),
-                ProviderType.Opera => new OperaFileSystemProvider(filePath, mode),
-                _ => new RawFileSystemProvider(filePath, mode)
-            };
-        }
-        catch (UnsupportedFormatException)
-        {
+            if (_reader.OpenNextTrack(session))
+                currTrack++;
+            else
+                return false;
         }
 
-        return null;
+        return _reader.SeekRelative(sector) && _reader.Read(buffer);
     }
 
-
-    private enum ProviderType
+    private static IFileSystem? ProbeFileSystem(IDiscReader reader)
     {
-        RawIso,
-        Opera,
-        Raw
+        return (IFileSystem?)RawIsoFileSystemProvider.TryCreate(reader)
+               ?? OperaFileSystemProvider.TryCreate(reader);
+    }
+
+    private static DiscReadMode ToDiscReadMode(ReadMode readMode)
+    {
+        return readMode switch
+        {
+            ReadMode.SkipAudioTracks => DiscReadMode.SkipAudioTracks,
+            ReadMode.TreatAudioTracksAsData => DiscReadMode.TreatAudioTracksAsData,
+            _ => throw new ArgumentOutOfRangeException(nameof(readMode), readMode, "Unsupported read mode.")
+        };
     }
 }

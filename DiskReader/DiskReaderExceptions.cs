@@ -1,5 +1,23 @@
 namespace DiskReader;
 
-public class DiskReaderException(string message) : Exception(message);
+public class DiskReaderException : Exception
+{
+    public DiskReaderException(string message) : base(message)
+    {
+    }
 
-public class UnsupportedFormatException(string message) : DiskReaderException(message);
+    public DiskReaderException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
+}
+
+public class UnsupportedFormatException : DiskReaderException
+{
+    public UnsupportedFormatException(string message) : base(message)
+    {
+    }
+
+    public UnsupportedFormatException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
+}
