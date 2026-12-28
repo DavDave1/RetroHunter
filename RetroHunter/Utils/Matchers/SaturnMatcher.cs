@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using DiskReader;
 using RetroHunter.Models;
 using static RetroHunter.Models.GameSystemData;
 
@@ -13,19 +12,21 @@ namespace RetroHunter.Utils.Matchers;
 public class SegaSaturnAndCDMatcher(
     GameSystem system,
     Dictionary<string, Rom> romsDictionary,
-    MatcherCache? cache = null)
+    MatcherCache? cache = null,
+    IDiskImageFactory? diskImageFactory = null)
     : MatcherBase(system, romsDictionary, cache)
 {
     private static readonly string SEGACD_IDENTIFIER = "SEGADISCSYSTEM";
     private static readonly string SATURN_IDENTIFIER = "SEGA SEGASATURN";
 
+    private readonly IDiskImageFactory _diskImageFactory = diskImageFactory ?? DiskImageFactory.Default;
     private readonly GameSystem _gameSystem = system;
 
     public override (Rom?, List<string>) FindRom(FileInfo file)
     {
         if (!MatchesExtension(file)) return (null, [file.FullName]);
 
-        using var cdImage = new DiskImage(file.FullName);
+        using var cdImage = _diskImageFactory.Open(file.FullName);
 
         var volumeHeader = cdImage.GetVolumeHeader();
 

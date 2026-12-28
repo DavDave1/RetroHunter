@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -23,19 +24,7 @@ public abstract class HeaderSkipByTagMatcher(
         string hash;
         try
         {
-            var hasHeader = CheckHeader(opened.Stream);
-
-            if (hasHeader)
-            {
-                for (var i = 0; i < SkipSize; i++)
-                    if (opened.Stream.ReadByte() == -1)
-                        break;
-            }
-            else if (opened.Stream.CanSeek)
-            {
-                opened.Stream.Seek(0, SeekOrigin.Begin);
-            }
-            else
+            if (!SkipHeaderOrRewind(opened.Stream))
             {
                 opened.Dispose();
                 (opened, extension) = OpenScoped(file, true);
@@ -52,6 +41,46 @@ public abstract class HeaderSkipByTagMatcher(
         var rom = MatchRomByHash(hash);
 
         return (rom, [file.FullName]);
+    }
+
+    public override (Rom?, List<string>) FindRom(Stream fileStream, string fileName)
+    {
+        var extension = Path.GetExtension(fileName);
+        if (!MatchesExtension(extension)) return (null, [fileName]);
+
+        var sizeLimit = System.GameSystemType.RomSizeLimit();
+        if (sizeLimit > 0 && fileStream.CanSeek && sizeLimit < fileStream.Length)
+            return (null, [fileName]);
+
+        if (!SkipHeaderOrRewind(fileStream))
+            throw new NotSupportedException(
+                "Non-seekable stream without a matching header cannot be rewound.");
+
+        var hash = ComputeHash(fileStream, extension);
+        var rom = MatchRomByHash(hash);
+
+        return (rom, [fileName]);
+    }
+
+    private bool SkipHeaderOrRewind(Stream fileStream)
+    {
+        var hasHeader = CheckHeader(fileStream);
+
+        if (hasHeader)
+        {
+            for (var i = 0; i < SkipSize; i++)
+                if (fileStream.ReadByte() == -1)
+                    break;
+            return true;
+        }
+
+        if (fileStream.CanSeek)
+        {
+            fileStream.Seek(0, SeekOrigin.Begin);
+            return true;
+        }
+
+        return false;
     }
 
     private bool CheckHeader(Stream fileStream)
