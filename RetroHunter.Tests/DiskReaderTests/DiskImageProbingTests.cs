@@ -645,6 +645,166 @@ public class DiskImageProbingTests : IDisposable
         return isoPath;
     }
 
+    [Fact]
+    public void DiskImage_CustomProbers_FirstMatchWinsAndSkipsRemainingProbers()
+    {
+        var reader = new FakeDiscReader();
+        var calls = new List<string>();
+        var firstFs = new StubDisposableFileSystem([1, 2, 3]);
+
+        using (var disk = new DiskImage(reader,
+               [
+                   _ => { calls.Add("first"); return firstFs; },
+                   _ => { calls.Add("second"); return new StubDisposableFileSystem([4, 5, 6]); }
+               ]))
+        {
+            Assert.True(disk.HasFileSystem);
+            Assert.Equal(["first"], calls);
+            Assert.Equal([1, 2, 3], disk.ReadFile("ANY"));
+        }
+
+        Assert.Equal(1, firstFs.DisposeCount);
+        Assert.Equal(1, reader.DisposeCount);
+    }
+
+    [Fact]
+    public void DiskImage_CustomProbers_FallsBackToSecondProberAndThenToRaw()
+    {
+        var reader1 = new FakeDiscReader();
+        var calls = new List<string>();
+        var secondFs = new StubDisposableFileSystem([9, 8, 7]);
+
+        using (var disk = new DiskImage(reader1,
+               [
+                   _ => { calls.Add("first"); return null; },
+                   _ => { calls.Add("second"); return secondFs; }
+               ]))
+        {
+            Assert.True(disk.HasFileSystem);
+            Assert.Equal(["first", "second"], calls);
+            Assert.Equal([9, 8, 7], disk.ReadFile("ANY"));
+        }
+
+        Assert.Equal(1, secondFs.DisposeCount);
+        Assert.Equal(1, reader1.DisposeCount);
+
+        var headerBytes = new byte[IsoDiscReader.SectorSize];
+        headerBytes[0] = 0xAB;
+        var reader2 = new FakeDiscReader(new() { [0] = headerBytes }, frameCount: 1);
+        using (var rawDisk = new DiskImage(reader2, [_ => null, _ => null]))
+        {
+            Assert.False(rawDisk.HasFileSystem);
+            Assert.Null(rawDisk.ReadFile("ANY"));
+            Assert.Equal((byte)0xAB, rawDisk.GetVolumeHeader()[0]);
+        }
+
+        Assert.Equal(1, reader2.DisposeCount);
+    }
+
+    [Fact]
+    public void DiskImage_CustomProberThrows_DisposesReader()
+    {
+        var reader = new FakeDiscReader();
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new DiskImage(reader, [_ => throw new InvalidOperationException("prober failed")]));
+
+        Assert.Equal(1, reader.DisposeCount);
+    }
+
+    [Fact]
+    public void DiskImage_DisposableFileSystemThrowsOnDispose_StillDisposesReader()
+    {
+        var reader = new FakeDiscReader();
+        var throwingFs = new StubDisposableFileSystem([1], throwOnDispose: true);
+        var disk = new DiskImage(reader, [_ => throwingFs]);
+
+        Assert.Throws<InvalidOperationException>(disk.Dispose);
+        Assert.Equal(1, throwingFs.DisposeCount);
+        Assert.Equal(1, reader.DisposeCount);
+
+        // Second Dispose is a no-op
+        Assert.Null(Record.Exception(disk.Dispose));
+        Assert.Equal(1, throwingFs.DisposeCount);
+        Assert.Equal(1, reader.DisposeCount);
+    }
+
+    [Fact]
+    public void DiskImage_MultiSessionMultiTrack_ReadDataRawSelectsMatchingSessionAndTrackOffset()
+    {
+        var tracks = new[]
+        {
+            new DiscTrack { TrackNumber = 1, SessionNumber = 1, Mode = TrackMode.Mode1, FrameCount = 2, SectorSize = 2048, UserDataSize = 2048 },
+            new DiscTrack { TrackNumber = 2, SessionNumber = 1, Mode = TrackMode.Mode1, FrameCount = 2, SectorSize = 2048, UserDataSize = 2048 },
+            new DiscTrack { TrackNumber = 3, SessionNumber = 2, Mode = TrackMode.Mode1, FrameCount = 2, SectorSize = 2048, UserDataSize = 2048 }
+        };
+
+        var sectors = new Dictionary<(int TrackIndex, uint Lba), byte[]>
+        {
+            [(0, 0)] = [0x10],
+            [(1, 1)] = [0x21],
+            [(2, 0)] = [0x30]
+        };
+
+        var reader = new MultiTrackFakeDiscReader(tracks, sectors);
+        using var disk = new DiskImage(reader, []);
+
+        var buf = new byte[1];
+        Assert.True(disk.ReadDataRaw(buf, sector: 0, track: 0, session: 1));
+        Assert.Equal((byte)0x10, buf[0]);
+
+        Assert.True(disk.ReadDataRaw(buf, sector: 1, track: 1, session: 1));
+        Assert.Equal((byte)0x21, buf[0]);
+
+        Assert.True(disk.ReadDataRaw(buf, sector: 0, track: 0, session: 2));
+        Assert.Equal((byte)0x30, buf[0]);
+
+        Assert.False(disk.ReadDataRaw(buf, sector: 0, track: 2, session: 1));
+        Assert.False(disk.ReadDataRaw(buf, sector: 0, track: 1, session: 2));
+        Assert.False(disk.ReadDataRaw(buf, sector: 0, track: 0, session: 3));
+    }
+
+    private sealed class StubDisposableFileSystem(byte[] payload, bool throwOnDispose = false) : IFileSystem, IDisposable
+    {
+        public int DisposeCount { get; private set; }
+
+        public byte[]? ReadFile(string fileName) => payload;
+
+        public byte[] GetVolumeHeader() => payload;
+
+        public void Dispose()
+        {
+            DisposeCount++;
+            if (throwOnDispose)
+                throw new InvalidOperationException("fs dispose failed");
+        }
+    }
+
+    private sealed class MultiTrackFakeDiscReader(
+        DiscTrack[] tracks,
+        Dictionary<(int TrackIndex, uint Lba), byte[]> sectors) : IDiscReader
+    {
+        public IReadOnlyList<DiscTrack> Tracks => tracks;
+
+        public bool ReadSector(int trackIndex, uint relativeLba, Span<byte> buffer) =>
+            ReadData(trackIndex, relativeLba, buffer);
+
+        public bool ReadData(int trackIndex, uint relativeLba, Span<byte> buffer)
+        {
+            if (!sectors.TryGetValue((trackIndex, relativeLba), out var data) || buffer.Length > data.Length)
+                return false;
+
+            data.AsSpan(0, buffer.Length).CopyTo(buffer);
+            return true;
+        }
+
+        public List<string> GetAllTrackFiles() => ["multisession.disc"];
+
+        public void Dispose()
+        {
+        }
+    }
+
     private sealed class TrackingDiscReaderFactory(IDiscReader reader) : IDiscReaderFactory
     {
         public int CreateCalls { get; private set; }
