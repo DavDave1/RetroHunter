@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using Microsoft.Extensions.DependencyInjection;
 using RetroHunter.Models;
 using RetroHunter.Persistence;
 using RetroHunter.Services;
@@ -23,22 +22,24 @@ public class ViewModelBugFixTests : IDisposable
             Directory.Delete(_tempDir, true);
     }
 
-    private sealed class StubSettingsManager : ISettingsManager
-    {
-        public RetroHunterSettings Settings { get; set; } = new();
-        public Task Load() => Task.CompletedTask;
-        public Task Save() => Task.CompletedTask;
-    }
-
     private sealed class TestMainViewModel : MainViewModel
     {
         private readonly Func<Game, CancellationToken, Task>? _updateGameData;
         public int SaveChangesCallCount { get; private set; }
 
         public TestMainViewModel(
-            IServiceProvider serviceProvider,
+            IDbContext dbContext,
+            IRaClient raClient,
+            ISettingsManager settingsManager,
+            IRomStorageService romStorageService,
+            IImageLoader imageLoader,
+            IDialogService dialogService,
+            ILauncherService launcherService,
+            IPatchService patchService,
+            IRomCompressionWorkflow romCompressionWorkflow,
             Func<Game, CancellationToken, Task>? updateGameData = null)
-            : base(serviceProvider)
+            : base(dbContext, raClient, settingsManager, romStorageService, imageLoader, dialogService,
+                launcherService, patchService, romCompressionWorkflow)
         {
             _updateGameData = updateGameData;
         }
@@ -55,15 +56,22 @@ public class ViewModelBugFixTests : IDisposable
         }
     }
 
-    private ServiceProvider CreateServiceProvider(DbContext dbContext)
+    private static TestMainViewModel CreateTestMainViewModel(
+        IDbContext dbContext,
+        Func<Game, CancellationToken, Task>? updateGameData = null)
     {
-        var services = new ServiceCollection();
-        var settingsManager = new StubSettingsManager();
-        services.AddSingleton<ISettingsManager>(settingsManager);
-        services.AddSingleton(dbContext);
-        services.AddSingleton(new RaClient(settingsManager));
-        services.AddSingleton<MatcherFactory>();
-        return services.BuildServiceProvider();
+        var settingsManager = new FakeSettingsManager();
+        return new TestMainViewModel(
+            dbContext,
+            new RaClient(settingsManager),
+            settingsManager,
+            RomStorageService.Default,
+            new FakeImageLoader(),
+            new FakeDialogService(),
+            new FakeLauncherService(),
+            new FakePatchService(),
+            new FakeRomCompressionWorkflow(),
+            updateGameData);
     }
 
     private static Game CreateGame(string name)
@@ -88,8 +96,9 @@ public class ViewModelBugFixTests : IDisposable
     {
         var context = new DbContext();
         context.UserConfig.GameTypesFilter = [GameType.Demo, GameType.Homebrew];
-        var settings = new StubSettingsManager();
-        var vm = new ConfigureDialogViewModel(new RaClient(settings), context, settings);
+        var settings = new FakeSettingsManager();
+        var vm = new ConfigureDialogViewModel(
+            new FakeRaClient(), context, settings, new FakeDialogService(), new FakeFilePickerService());
 
         Assert.NotSame(context.UserConfig.GameTypesFilter, vm.SelectedGameTypesFilter);
 
@@ -106,8 +115,9 @@ public class ViewModelBugFixTests : IDisposable
     {
         var context = new DbContext();
         context.UserConfig.GameTypesFilter = [GameType.Demo];
-        var settings = new StubSettingsManager();
-        var vm = new ConfigureDialogViewModel(new RaClient(settings), context, settings);
+        var settings = new FakeSettingsManager();
+        var vm = new ConfigureDialogViewModel(
+            new FakeRaClient(), context, settings, new FakeDialogService(), new FakeFilePickerService());
 
         vm.SelectedGameTypesFilter.Add(GameType.Prototype);
         vm.Save();
@@ -176,9 +186,9 @@ public class ViewModelBugFixTests : IDisposable
     public void RomSetGeneratorDialogViewModel_Report_FiresPropertyChangedAcrossConsecutiveErrorsAndSnapshotsList()
     {
         var context = new DbContext();
-        var settings = new StubSettingsManager();
+        var settings = new FakeSettingsManager();
         var generator = new RomSetGenerator(context, new MatcherFactory(), settings);
-        var vm = new RomSetGeneratorDialogViewModel(context, generator);
+        var vm = new RomSetGeneratorDialogViewModel(context, generator, new FakeDialogService());
 
         var exceptionsChangedCount = 0;
         vm.PropertyChanged += (_, args) =>
@@ -235,7 +245,6 @@ public class ViewModelBugFixTests : IDisposable
     public async Task MainViewModel_SelectedGameChanged_CancelsPreviousLoadAndSetsDetailGameToLatest()
     {
         var dbContext = new DbContext();
-        using var sp = CreateServiceProvider(dbContext);
 
         var gameAStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gameACanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -244,7 +253,7 @@ public class ViewModelBugFixTests : IDisposable
         var gameA = CreateGame("Game A");
         var gameB = CreateGame("Game B");
 
-        var vm = new TestMainViewModel(sp, async (game, ct) =>
+        var vm = CreateTestMainViewModel(dbContext, async (game, ct) =>
         {
             if (game == gameA)
             {
@@ -294,12 +303,11 @@ public class ViewModelBugFixTests : IDisposable
     public async Task MainViewModel_SelectedGameChanged_HandlesExceptionsWithoutThrowing()
     {
         var dbContext = new DbContext();
-        using var sp = CreateServiceProvider(dbContext);
 
         var threw = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var game = CreateGame("Broken Game");
 
-        var vm = new TestMainViewModel(sp, (_, _) =>
+        var vm = CreateTestMainViewModel(dbContext, (_, _) =>
         {
             threw.TrySetResult();
             throw new InvalidOperationException("Simulated RA API failure");
@@ -321,9 +329,8 @@ public class ViewModelBugFixTests : IDisposable
         var dbPath = Path.Combine(_tempDir, "test_db.json");
         var dbContext = new DbContext();
         await dbContext.LoadModelAsync(dbPath, newProject: true);
-        using var sp = CreateServiceProvider(dbContext);
 
-        var vm = new TestMainViewModel(sp);
+        var vm = CreateTestMainViewModel(dbContext);
         var system = dbContext.GetSystems().First();
         var game = CreateGame("Save Test Game");
         system.Games.Add(game);

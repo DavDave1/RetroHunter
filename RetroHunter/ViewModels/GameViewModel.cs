@@ -7,13 +7,12 @@ using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RetroHunter.Models;
-using RetroHunter.Utils;
 
 namespace RetroHunter.ViewModels;
 
 public partial class GameViewModel : ViewModelBase
 {
-    private readonly MainViewModel _mainVm;
+    private readonly IGameLibraryHost? _host;
 
     [ObservableProperty] private bool _atLeastOneLinkedRom;
 
@@ -27,11 +26,11 @@ public partial class GameViewModel : ViewModelBase
 
     [ObservableProperty] private string? _toolTipText;
 
-    public GameViewModel(MainViewModel mainVm, Game game)
+    public GameViewModel(IGameLibraryHost host, Game game)
     {
         Game = game;
-        _mainVm = mainVm;
-        Roms = [.. Game.Roms.Select(r => new RomViewModel(mainVm, this, r)).OrderBy(r => r.Title)];
+        _host = host;
+        Roms = [.. Game.Roms.Select(r => new RomViewModel(host, r, UpdateStatus)).OrderBy(r => r.Title)];
         GameTypes = GameTypesToString();
         ToolTipText = "";
         UpdateStatus();
@@ -40,7 +39,6 @@ public partial class GameViewModel : ViewModelBase
     public GameViewModel()
     {
         Game = new Game();
-        _mainVm = new MainViewModel();
     }
 
     public Game Game { get; }
@@ -49,7 +47,10 @@ public partial class GameViewModel : ViewModelBase
 
     public async Task LoadDetails(CancellationToken ct)
     {
-        var roms = Game.Roms.Select(r => new RomViewModel(_mainVm, this, r)).OrderBy(r => r.Title).ToList();
+        if (_host == null)
+            return;
+
+        var roms = Game.Roms.Select(r => new RomViewModel(_host, r, UpdateStatus)).OrderBy(r => r.Title).ToList();
 
         await TreeViewItemModel.RunOnUIThreadAsync(() =>
         {
@@ -65,12 +66,12 @@ public partial class GameViewModel : ViewModelBase
 
     private async Task LoadGameIcon(CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(Game.IconUrl))
+        if (_host == null || string.IsNullOrWhiteSpace(Game.IconUrl))
             return;
 
         try
         {
-            var icon = await ImageHelper.LoadFromWeb(new Uri(Game.IconUrl), ct);
+            var icon = await _host.ImageLoader.LoadFromWeb(new Uri(Game.IconUrl), ct);
             if (!ct.IsCancellationRequested && icon != null)
                 await TreeViewItemModel.RunOnUIThreadAsync(() =>
                 {
@@ -112,7 +113,7 @@ public partial class GameViewModel : ViewModelBase
                 ToolTipText = null;
             }
 
-            StatusIcon = TreeViewItemModel.GetCachedResourceBitmap(iconSrc);
+            StatusIcon = TreeViewItemModel.GetCachedResourceBitmap(iconSrc, _host?.ImageLoader);
         });
     }
 

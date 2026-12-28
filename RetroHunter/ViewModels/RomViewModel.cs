@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RetroHunter.Models;
@@ -12,9 +11,8 @@ namespace RetroHunter.ViewModels;
 
 public partial class RomViewModel : TreeViewItemModel
 {
-    private readonly MainViewModel _mainVm;
-
-    public GameViewModel Parent;
+    private readonly IRomItemHost _host;
+    private readonly Action? _onStatusChanged;
 
     [ObservableProperty] private bool _isRomLinked;
 
@@ -22,13 +20,13 @@ public partial class RomViewModel : TreeViewItemModel
 
     [ObservableProperty] private Rom _rom;
 
-    public RomViewModel(MainViewModel mainVm, GameViewModel parent, Rom rom)
+    public RomViewModel(IRomItemHost host, Rom rom, Action? onStatusChanged = null)
     {
+        _host = host;
+        _onStatusChanged = onStatusChanged;
         Rom = rom;
         Title = rom.RaName;
-        _mainVm = mainVm;
-        Parent = parent;
-        IsRomValid = _mainVm.RomStorage.Exists(Rom);
+        IsRomValid = _host.RomStorage.Exists(Rom);
         IsRomLinked = Rom.RomFiles.Count > 0;
     }
 
@@ -38,26 +36,26 @@ public partial class RomViewModel : TreeViewItemModel
     [RelayCommand]
     private async Task ApplyPatch()
     {
-        await _mainVm.ApplyPatch(this);
-        IsRomValid = _mainVm.RomStorage.Exists(Rom);
-        IsRomLinked = Rom.RomFiles.Count > 0;
-        Parent.UpdateStatus();
+        await _host.ApplyPatchAsync(Rom);
+        RefreshRomStatus();
     }
 
     [RelayCommand]
     private async Task Compress()
     {
-        await _mainVm.Compress(Rom);
-        IsRomValid = _mainVm.RomStorage.Exists(Rom);
-        IsRomLinked = Rom.RomFiles.Count > 0;
-        Parent.UpdateStatus();
+        await _host.CompressRomAsync(Rom);
+        RefreshRomStatus();
     }
 
     [RelayCommand]
     private async Task OpenInExplorer()
     {
-        var romDir = new FileInfo(_mainVm.RomStorage.GetAbsolutePath(Rom.RomFiles.First())).Directory;
-        if (romDir != null) await App.MainWindow().Launcher.LaunchDirectoryInfoAsync(romDir);
+        if (Rom.RomFiles.Count == 0)
+            return;
+
+        var romDir = new FileInfo(_host.RomStorage.GetAbsolutePath(Rom.RomFiles.First())).Directory;
+        if (romDir != null)
+            await _host.LauncherService.OpenDirectoryAsync(romDir);
     }
 
     [RelayCommand]
@@ -65,16 +63,25 @@ public partial class RomViewModel : TreeViewItemModel
     {
         try
         {
-            Rom.RomFiles.ForEach(rf => FileUtils.MoveToTrash(_mainVm.RomStorage.GetAbsolutePath(rf)));
+            foreach (var rf in Rom.RomFiles)
+                FileUtils.MoveToTrash(_host.RomStorage.GetAbsolutePath(rf));
             Rom.RomFiles = [];
             IsRomLinked = false;
             IsRomValid = false;
-            Parent.UpdateStatus();
-            await _mainVm.SaveChangesAsync();
+            _onStatusChanged?.Invoke();
+            await _host.SaveChangesAsync();
         }
         catch (Exception ex)
         {
-            await App.ShowError("Failed to delete ROM file", $"Failed to move ${Rom.RaName} to trash:\n${ex.Message}");
+            await _host.DialogService.ShowErrorAsync("Failed to delete ROM file",
+                $"Failed to move {Rom.RaName} to trash:\n{ex.Message}");
         }
+    }
+
+    private void RefreshRomStatus()
+    {
+        IsRomValid = _host.RomStorage.Exists(Rom);
+        IsRomLinked = Rom.RomFiles.Count > 0;
+        _onStatusChanged?.Invoke();
     }
 }

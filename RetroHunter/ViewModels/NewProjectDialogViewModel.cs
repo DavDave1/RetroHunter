@@ -1,20 +1,20 @@
-using System.Linq;
+using System;
 using System.Threading.Tasks;
-using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RetroHunter.Services;
 
 namespace RetroHunter.ViewModels;
 
-public partial class NewProjectDialogViewModel(ISettingsManager settingsManager) : ViewModelBase
+public partial class NewProjectDialogViewModel(
+    ISettingsManager settingsManager,
+    IFilePickerService filePickerService) : ViewModelBase, IDialogCloseRequest
 {
-    private static readonly FilePickerFileType RetroHunterDb = new("RetroHunter DB")
-    {
-        Patterns = ["*.json"],
-        AppleUniformTypeIdentifiers = ["public.json"],
-        MimeTypes = ["json/*"]
-    };
+    private static readonly FileTypeFilter RetroHunterDb = new(
+        Name: "RetroHunter DB",
+        Patterns: ["*.json"],
+        AppleUniformTypeIdentifiers: ["public.json"],
+        MimeTypes: ["json/*"]);
 
     [ObservableProperty] private bool _newProject;
 
@@ -22,54 +22,50 @@ public partial class NewProjectDialogViewModel(ISettingsManager settingsManager)
 
     [ObservableProperty] private bool _wasCanceled = true;
 
+    public event Action? CloseRequested;
+
     [RelayCommand]
     private async Task OpenExisting()
     {
-        var opts = new FilePickerOpenOptions
-        {
-            AllowMultiple = false,
-            Title = "Open RetroHunter DB file",
-            FileTypeFilter = [RetroHunterDb],
-            SuggestedFileName = "RetroHunter.json"
-        };
-        var result = await App.CurrentWindow().StorageProvider.OpenFilePickerAsync(opts);
+        var opts = new FileOpenOptions(
+            Title: "Open RetroHunter DB file",
+            AllowMultiple: false,
+            FileTypeFilters: [RetroHunterDb],
+            SuggestedFileName: "RetroHunter.json");
 
-        var dbFile = result.FirstOrDefault();
-
-        if (dbFile != null)
+        var dbFile = await filePickerService.OpenFileAsync(opts);
+        if (!string.IsNullOrEmpty(dbFile))
         {
-            await UpdateLatestProjectPath(dbFile.Path.LocalPath);
-            App.CurrentWindow().Close();
+            await UpdateLatestProjectPath(dbFile);
+            CloseRequested?.Invoke();
         }
     }
 
     [RelayCommand]
     private async Task CreateNew()
     {
-        var opts = new FilePickerSaveOptions
-        {
-            Title = "Create RetroHunter DB file",
-            FileTypeChoices = [RetroHunterDb],
-            SuggestedFileName = "RetroHunter.json"
-        };
-        var result = await App.CurrentWindow().StorageProvider.SaveFilePickerAsync(opts);
+        var opts = new FileSaveOptions(
+            Title: "Create RetroHunter DB file",
+            FileTypeChoices: [RetroHunterDb],
+            SuggestedFileName: "RetroHunter.json");
 
-        if (result != null)
+        var dbFile = await filePickerService.SaveFileAsync(opts);
+        if (!string.IsNullOrEmpty(dbFile))
         {
             NewProject = true;
-            await UpdateLatestProjectPath(result.Path.LocalPath);
-            App.CurrentWindow().Close();
+            await UpdateLatestProjectPath(dbFile);
+            CloseRequested?.Invoke();
         }
     }
 
     [RelayCommand]
-    private async Task OpenLatest()
+    private void OpenLatest()
     {
         ProjectFilePath = settingsManager.Settings.LatestDbPath;
         if (ProjectFilePath != string.Empty)
         {
             WasCanceled = false;
-            App.CurrentWindow().Close();
+            CloseRequested?.Invoke();
         }
     }
 

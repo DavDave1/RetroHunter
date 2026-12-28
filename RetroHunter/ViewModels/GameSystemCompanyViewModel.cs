@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using RetroHunter.Models;
 
@@ -6,10 +6,11 @@ namespace RetroHunter.ViewModels;
 
 public class GameSystemCompanyViewModel : TreeViewItemModel
 {
-    public GameSystemCompanyViewModel(MainViewModel mainVm, GameSystemCompany company, List<GameSystem> systems)
+    public GameSystemCompanyViewModel(IGameLibraryHost host, GameSystemCompany company, List<GameSystem> systems)
+        : base(host.ImageLoader)
     {
         Company = company;
-        Children = [.. systems.Select(s => new GameSystemViewModel(mainVm, s))];
+        Children = [.. systems.Select(s => new GameSystemViewModel(host, s))];
         IsChecked = Children.Any(c => c.IsChecked);
         Title = company.ToString();
     }

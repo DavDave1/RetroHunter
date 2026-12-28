@@ -1,11 +1,13 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RetroHunter.Services;
 
 namespace RetroHunter.ViewModels;
 
-public partial class PatchSelectViewModel : ViewModelBase
+public partial class PatchSelectViewModel : ViewModelBase, IDialogCloseRequest
 {
     [ObservableProperty] private IEnumerable<FileInfo> _patches = [];
 
@@ -20,16 +22,18 @@ public partial class PatchSelectViewModel : ViewModelBase
     {
     }
 
+    public event Action? CloseRequested;
+
     [RelayCommand]
     public void Save()
     {
-        App.CurrentWindow().Close();
+        CloseRequested?.Invoke();
     }
 
     [RelayCommand]
     public void Discard()
     {
         SelectedPatch = null;
-        App.CurrentWindow().Close();
+        CloseRequested?.Invoke();
     }
 }

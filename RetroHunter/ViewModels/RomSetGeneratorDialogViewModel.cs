@@ -10,9 +10,11 @@ using RetroHunter.Services;
 
 namespace RetroHunter.ViewModels;
 
-public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<RomSetGeneratorProgress>
+public partial class RomSetGeneratorDialogViewModel
+    : ViewModelBase, IProgress<RomSetGeneratorProgress>, IDialogCloseRequest
 {
-    private readonly RomSetGenerator _romSetGenerator;
+    private readonly IDialogService _dialogService;
+    private readonly IRomSetGenerator _romSetGenerator;
 
     private CancellationTokenSource? _cancellationTokenSrc;
 
@@ -26,13 +28,19 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
 
     [ObservableProperty] private int _totalProgress;
 
-    public RomSetGeneratorDialogViewModel(DbContext context, RomSetGenerator romSetGenerator)
+    public RomSetGeneratorDialogViewModel(
+        IDbContext context,
+        IRomSetGenerator romSetGenerator,
+        IDialogService dialogService)
     {
         _romSetGenerator = romSetGenerator;
+        _dialogService = dialogService;
         var gamesCount = context.GetCheckedSystems().SelectMany(s => s.GetGamesMatchingFilter()).Count();
 
         CurrentSystem = $"Building set for {gamesCount} games";
     }
+
+    public event Action? CloseRequested;
 
     public bool FinishedSuccesfully { get; private set; }
 
@@ -63,7 +71,7 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
         if (_cancellationTokenSrc != null)
             await _cancellationTokenSrc.CancelAsync();
         else
-            App.CurrentWindow().Close();
+            CloseRequested?.Invoke();
     }
 
     [RelayCommand]
@@ -78,12 +86,12 @@ public partial class RomSetGeneratorDialogViewModel : ViewModelBase, IProgress<R
         }
         catch (Exception ex)
         {
-            await App.ShowError("Rom Set Generation Failed", ex.Message);
+            await _dialogService.ShowErrorAsync("Rom Set Generation Failed", ex.Message);
             FinishedSuccesfully = false;
         }
 
         _cancellationTokenSrc.Dispose();
         _cancellationTokenSrc = null;
-        App.CurrentWindow().Close();
+        CloseRequested?.Invoke();
     }
 }
