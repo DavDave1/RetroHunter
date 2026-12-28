@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Net.Http;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -31,7 +32,15 @@ public class App : Application
         collection.AddSingleton<SettingsManager>(sp => new SettingsManager(sp.GetService<ILogger<SettingsManager>>()));
         collection.AddSingleton<ISettingsManager>(sp => sp.GetRequiredService<SettingsManager>());
         collection.AddSingleton<DbContext>();
-        collection.AddSingleton<RaClient>();
+        collection.AddSingleton<HttpClient>();
+        collection.AddSingleton<RaClient>(sp => new RaClient(
+            sp.GetRequiredService<ISettingsManager>(),
+            sp.GetRequiredService<HttpClient>()));
+        collection.AddSingleton<IRaClient>(sp => sp.GetRequiredService<RaClient>());
+        collection.AddSingleton<ImageLoader>(sp => new ImageLoader(
+            sp.GetRequiredService<HttpClient>(),
+            sp.GetService<ILogger<ImageLoader>>()));
+        collection.AddSingleton<IImageLoader>(sp => sp.GetRequiredService<ImageLoader>());
         collection.AddSingleton<CompressServiceFactory>();
         collection.AddSingleton<MatcherFactory>();
 

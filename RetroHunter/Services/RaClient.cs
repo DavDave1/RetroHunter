@@ -10,43 +10,58 @@ using RetroHunter.Models;
 
 namespace RetroHunter.Services;
 
-public class RaClient(ISettingsManager settingsManager)
+public class RaClient : IRaClient
 {
-    private readonly HttpClient _client = new();
+    private static readonly HttpClient SharedHttpClient = new();
+    private static readonly JsonSerializerOptions JsonOptions = new();
 
-    private string ApiKey => settingsManager.Settings.RaApiKey;
+    private readonly ISettingsManager _settingsManager;
+    private readonly HttpClient _client;
+
+    public RaClient(ISettingsManager settingsManager)
+        : this(settingsManager, SharedHttpClient)
+    {
+    }
+
+    public RaClient(ISettingsManager settingsManager, HttpClient httpClient)
+    {
+        _settingsManager = settingsManager ?? throw new ArgumentNullException(nameof(settingsManager));
+        _client = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+    }
+
+    private string ApiKey => _settingsManager.Settings.RaApiKey;
 
     public async Task<bool> TestLogin(string user, string apiKey)
     {
-        var response = await _client.GetAsync(TestLoginUri(user, apiKey));
+        using var response = await _client.GetAsync(TestLoginUri(user, apiKey));
         return response.IsSuccessStatusCode;
     }
 
     public async Task<RaUserProfile> GetUserProfile()
     {
-        var response = await _client.GetAsync(GetUserProfileUri(settingsManager.Settings.RaName));
+        using var response = await _client.GetAsync(GetUserProfileUri(_settingsManager.Settings.RaName));
 
         if (response.IsSuccessStatusCode)
         {
-            var stream = await response.Content.ReadAsStreamAsync();
+            await using var stream = await response.Content.ReadAsStreamAsync();
             var userProfile = await JsonSerializer.DeserializeAsync<RaUserProfile>(stream) ?? new RaUserProfile();
             userProfile.UserPic = $"{Constants.RA_BASE_URL}{userProfile.UserPic}";
             return userProfile;
         }
 
         throw new Exception(
-            $"Failed to fetch profile for {settingsManager.Settings.RaName}, server responded {response.StatusCode}");
+            $"Failed to fetch profile for {_settingsManager.Settings.RaName}, server responded {response.StatusCode}");
     }
 
     public async Task<List<Game>> FetchGames(GameSystem gameSystem)
     {
         if (gameSystem.RaId == 0) throw new Exception($"Retroachievement ID for System {gameSystem.Name} is not valid");
 
-        var response = await _client.GetAsync(GetGamesUri(gameSystem.RaId));
+        using var response = await _client.GetAsync(GetGamesUri(gameSystem.RaId));
 
         if (response.IsSuccessStatusCode)
         {
-            var stream = await response.Content.ReadAsStreamAsync();
+            await using var stream = await response.Content.ReadAsStreamAsync();
             var raGames = await JsonSerializer.DeserializeAsync<List<RaGame>>(stream) ?? [];
             return raGames.Select(g => g.ToGame()).ToList();
         }
@@ -76,14 +91,11 @@ public class RaClient(ISettingsManager settingsManager)
         var patchArchiveFileName = patchUrl.Substring(patchUrl.LastIndexOf('/') + 1);
         var patchArchiveFilePath = Path.Combine(Path.GetTempPath(), patchArchiveFileName);
 
-        // Download patch file
-        {
-            HttpClient client = new();
-            using var s = await client.GetStreamAsync(patchUrl);
-            using var fs = new FileStream(patchArchiveFilePath, FileMode.Create);
-            await s.CopyToAsync(fs);
-            fs.Close();
-        }
+        using var response = await _client.GetAsync(patchUrl, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        await using var s = await response.Content.ReadAsStreamAsync();
+        await using var fs = new FileStream(patchArchiveFilePath, FileMode.Create);
+        await s.CopyToAsync(fs);
 
         return patchArchiveFilePath;
     }
@@ -92,13 +104,12 @@ public class RaClient(ISettingsManager settingsManager)
     {
         if (game.RaId == 0) throw new Exception($"Retroachievement ID for Game {game.Name} is not valid");
 
-        var response = await _client.GetAsync(GetRomsUri(game.RaId), ct);
+        using var response = await _client.GetAsync(GetRomsUri(game.RaId), ct);
 
-        var opts = new JsonSerializerOptions();
         if (response.IsSuccessStatusCode)
         {
-            var stream = await response.Content.ReadAsStreamAsync(ct);
-            var raRomsResponse = await JsonSerializer.DeserializeAsync<RaRomResponse>(stream, opts, ct);
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            var raRomsResponse = await JsonSerializer.DeserializeAsync<RaRomResponse>(stream, JsonOptions, ct);
 
             return raRomsResponse?.Results ?? [];
         }
@@ -106,29 +117,29 @@ public class RaClient(ISettingsManager settingsManager)
         throw new Exception($"Rom fetching error for {game.Name}, served responded {response.StatusCode}");
     }
 
-    private string TestLoginUri(string user, string apiKey)
+    private static string TestLoginUri(string user, string apiKey)
     {
-        return $"{Constants.RA_BASE_URL}/API/API_GetUserProfile.php?u={user}&y={apiKey}";
+        return $"{Constants.RA_BASE_URL}/API/API_GetUserProfile.php?u={Uri.EscapeDataString(user)}&y={Uri.EscapeDataString(apiKey)}";
     }
 
     private string GetUserProfileUri(string user)
     {
-        return $"{Constants.RA_BASE_URL}/API/API_GetUserProfile.php?u={user}&y={ApiKey}";
+        return $"{Constants.RA_BASE_URL}/API/API_GetUserProfile.php?u={Uri.EscapeDataString(user)}&y={Uri.EscapeDataString(ApiKey)}";
     }
 
     private string GetSystemsUri()
     {
-        return $"{Constants.RA_BASE_URL}/API/API_GetConsoleIDs.php?a=1&g=1&y={ApiKey}";
+        return $"{Constants.RA_BASE_URL}/API/API_GetConsoleIDs.php?a=1&g=1&y={Uri.EscapeDataString(ApiKey)}";
     }
 
     private string GetGamesUri(int systemId)
     {
-        return $"{Constants.RA_BASE_URL}/API/API_GetGameList.php?i={systemId}&f=1&h=1&y={ApiKey}";
+        return $"{Constants.RA_BASE_URL}/API/API_GetGameList.php?i={systemId}&f=1&h=1&y={Uri.EscapeDataString(ApiKey)}";
     }
 
     private string GetRomsUri(int gameId)
     {
-        return $"{Constants.RA_BASE_URL}/API/API_GetGameHashes.php?i={gameId}&y={ApiKey}";
+        return $"{Constants.RA_BASE_URL}/API/API_GetGameHashes.php?i={gameId}&y={Uri.EscapeDataString(ApiKey)}";
     }
 }
 
